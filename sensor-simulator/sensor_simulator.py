@@ -3,7 +3,7 @@ import time
 import random
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, "PythonSensorTestClient")
-client.connect("mosquitto", 1883)
+client.connect("localhost", 1883)
 
 print("Publishing sensor data every 5 seconds...")
 

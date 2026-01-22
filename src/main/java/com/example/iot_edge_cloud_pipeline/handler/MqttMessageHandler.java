@@ -6,14 +6,14 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
-import com.example.iot_edge_cloud_pipeline.service.SensorDataService;
+import com.example.iot_edge_cloud_pipeline.service.MqttSensorDataService;
 
 @Component
 public class MqttMessageHandler {
 
-    private final SensorDataService sensorService;
+    private final MqttSensorDataService sensorService;
 
-    public MqttMessageHandler(SensorDataService sensorService) {
+    public MqttMessageHandler(MqttSensorDataService sensorService) {
         this.sensorService = sensorService;
     }
 

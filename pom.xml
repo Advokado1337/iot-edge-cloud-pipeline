@@ -48,6 +48,12 @@
     		<artifactId>spring-integration-mqtt</artifactId>
     		<version>7.0.1</version>
 		</dependency>
+
+		<!-- jackson for json -->
+		<dependency>
+			<groupId>com.fasterxml.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
+		</dependency>
 			
 
 		<dependency>
