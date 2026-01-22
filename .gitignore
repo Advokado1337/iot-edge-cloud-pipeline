@@ -34,3 +34,7 @@ build/
 
 ### Personal Notes ###
 NOTES.md
+
+### Mosquitto Data ###
+mosquitto/data/
+mosquitto/log/

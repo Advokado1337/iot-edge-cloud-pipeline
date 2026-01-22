@@ -35,6 +35,21 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 
+		<!-- Mqtt v3, eclipse paho, for the future add v5 maybe? -->
+		<dependency>
+			<groupId>org.eclipse.paho</groupId>
+			<artifactId>org.eclipse.paho.client.mqttv3</artifactId>
+			<version>1.2.5</version>
+		</dependency>
+
+		<!-- Spring Integration mqtt according to docs, (not really optimal for easy use cases) -->
+		<dependency>
+    		<groupId>org.springframework.integration</groupId>
+    		<artifactId>spring-integration-mqtt</artifactId>
+    		<version>7.0.1</version>
+		</dependency>
+			
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
