@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT Gateway Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            color: #60a5fa;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #94a3b8;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+        }
+
+        .card {
+            background: #1e293b;
+            border-radius: 8px;
+            padding: 20px;
+            border: 2px solid #334155;
+        }
+
+        .card h2 {
+            color: #60a5fa;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+
+        .video-section {
+            grid-row: span 2;
+        }
+
+        .video-container {
+            background: #000;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            position: relative;
+            padding-top: 56.25%;
+            overflow: hidden;
+        }
+
+        .video-container img {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .stat-box {
+            background: #334155;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+        }
+
+        .stat-label {
+            color: #94a3b8;
+            font-size: 12px;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            color: #60a5fa;
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        .detections {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .detection-tag {
+            background: #10b981;
+            color: #000;
+            padding: 6px 12px;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .sensor-item {
+            background: #334155;
+            padding: 12px;
+            border-radius: 4px;
+        }
+
+        .sensor-type {
+            color: #94a3b8;
+            font-size: 12px;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+
+        .sensor-value {
+            color: #e2e8f0;
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        .no-data {
+            color: #64748b;
+            font-style: italic;
+            text-align: center;
+            padding: 40px 20px;
+        }
+
+        .timestamp {
+            color: #64748b;
+            font-size: 11px;
+            margin-top: 5px;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .status-online {
+            background: #10b981;
+        }
+
+        .status-offline {
+            background: #ef4444;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>IoT Edge-to-Cloud Gateway</h1>
+        <p>Real-time monitoring of video and sensor data</p>
+    </div>
+
+    <div class="dashboard">
+        <!-- Video & AI Section -->
+        <div class="card video-section">
+            <h2>
+                <span class="status-indicator" id="videoStatus"></span>
+                Video Stream & AI Detection
+            </h2>
+            
+            <div class="video-container">
+                <img id="videoFeed" src="" alt="Loading video...">
+                <canvas id="bboxCanvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
+                <div class="no-data" id="noVideo">Connecting to gateway...</div>
+            </div>
+
+            <div class="stats">
+                <div class="stat-box">
+                    <div class="stat-label">FPS</div>
+                    <div class="stat-value" id="fps">0</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Latency</div>
+                    <div class="stat-value" id="latency">-</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Frames</div>
+                    <div class="stat-value" id="frameCount">0</div>
+                </div>
+            </div>
+
+            <h3 style="color: #60a5fa; font-size: 16px; margin-bottom: 10px;">AI Detections</h3>
+            <div class="detections" id="detections">
+                <span class="no-data">No objects detected</span>
+            </div>
+        </div>
+
+        <!-- Sensor Data Section -->
+        <div class="card">
+            <h2>
+                <span class="status-indicator" id="sensorStatus"></span>
+                Sensor Data
+            </h2>
+            <div class="sensor-grid" id="sensorData">
+                <div class="no-data">No sensor data</div>
+            </div>
+        </div>
+
+        <!-- System Status Section -->
+        <div class="card">
+            <h2>System Status</h2>
+            <div style="font-size: 13px; line-height: 1.8;">
+                <div style="margin-bottom: 8px;">
+                    <strong style="color: #94a3b8;">Gateway:</strong>
+                    <span id="gatewayStatus" style="color: #10b981;">Online</span>
+                </div>
+                <div style="margin-bottom: 8px;">
+                    <strong style="color: #94a3b8;">AI Service:</strong>
+                    <span id="aiStatus" style="color: #10b981;">Online</span>
+                </div>
+                <div style="margin-bottom: 8px;">
+                    <strong style="color: #94a3b8;">MQTT Broker:</strong>
+                    <span id="mqttStatus" style="color: #10b981;">Connected</span>
+                </div>
+                <div>
+                    <strong style="color: #94a3b8;">Video Stream:</strong>
+                    <span id="streamStatus" style="color: #10b981;">Active</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const GATEWAY_URL = 'http://localhost:8080';
+        const VIDEO_POLL_INTERVAL = 500;  // 2 FPS for video
+        const AI_POLL_INTERVAL = 1000;     // 1 FPS for AI results
+        const SENSOR_POLL_INTERVAL = 2000; // 0.5 FPS for sensors
+        const DETECTION_STICKY_MS = 3000;  // Keep detections visible for 3 seconds
+
+        let frameCount = 0;
+        let lastFrameTime = Date.now();
+        let currentVideoFrameId = 0;
+        let stickyDetections = new Map(); // Map<label, {confidence, timestamp, count}>
+        let currentBoundingBoxes = []; // Store current bboxes for drawing
+
+        function drawBoundingBoxes() {
+            const canvas = document.getElementById('bboxCanvas');
+            const img = document.getElementById('videoFeed');
+            const ctx = canvas.getContext('2d');
+            
+            // Match canvas size to image display size
+            canvas.width = img.clientWidth;
+            canvas.height = img.clientHeight;
+            
+            // Clear previous boxes
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (currentBoundingBoxes.length === 0) return;
+            
+            // Calculate scale factors (bboxes are in original image coords, need to scale to display size)
+            const scaleX = canvas.width / 640;  // Our downscaled width
+            const scaleY = canvas.height / 360; // Our downscaled height
+            
+            currentBoundingBoxes.forEach(det => {
+                const [x1, y1, x2, y2] = det.bbox;
+                const x = x1 * scaleX;
+                const y = y1 * scaleY;
+                const width = (x2 - x1) * scaleX;
+                const height = (y2 - y1) * scaleY;
+                
+                // Draw box
+                ctx.strokeStyle = '#00ff00';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x, y, width, height);
+                
+                // Draw label background
+                const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
+                ctx.font = '14px Arial';
+                const textWidth = ctx.measureText(label).width;
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(x, y - 20, textWidth + 8, 20);
+                
+                // Draw label text
+                ctx.fillStyle = '#000';
+                ctx.fillText(label, x + 4, y - 5);
+            });
+        }
+
+        function updateVideo() {
+            const startTime = Date.now();
+            const img = document.getElementById('videoFeed');
+            const noVideo = document.getElementById('noVideo');
+            
+            fetch(`${GATEWAY_URL}/api/video/latest-frame?t=${Date.now()}`)
+                .then(response => {
+                    const frameId = response.headers.get('X-Frame-Id');
+                    if (frameId) currentVideoFrameId = parseInt(frameId);
+                    return response.blob();
+                })
+                .then(blob => {
+                    img.src = URL.createObjectURL(blob);
+                    img.onload = () => drawBoundingBoxes(); // Redraw boxes when image loads
+                    noVideo.style.display = 'none';
+                    frameCount++;
+                    
+                    const now = Date.now();
+                    const timeDiff = (now - lastFrameTime) / 1000;
+                    const fps = timeDiff > 0 ? (1 / timeDiff).toFixed(1) : 0;
+                    lastFrameTime = now;
+                    
+                    document.getElementById('fps').textContent = fps;
+                    document.getElementById('latency').textContent = (Date.now() - startTime) + 'ms';
+                    document.getElementById('frameCount').textContent = `Video: #${currentVideoFrameId}`;
+                    document.getElementById('videoStatus').className = 'status-indicator status-online';
+                    document.getElementById('streamStatus').textContent = 'Active';
+                    document.getElementById('streamStatus').style.color = '#10b981';
+                })
+                .catch(() => {
+                    noVideo.style.display = 'block';
+                    noVideo.textContent = 'Video unavailable';
+                    document.getElementById('videoStatus').className = 'status-indicator status-offline';
+                    document.getElementById('streamStatus').textContent = 'Disconnected';
+                    document.getElementById('streamStatus').style.color = '#ef4444';
+                });
+        }
+
+        function updateAI() {
+            fetch(`${GATEWAY_URL}/api/video/latest-result`)
+                .then(response => response.json())
+                .then(data => {
+                    const container = document.getElementById('detections');
+                    const now = Date.now();
+                    
+                    // Update frame ID indicator
+                    if (data.frameId) {
+                        const frameDiff = currentVideoFrameId - data.frameId;
+                        const syncColor = frameDiff <= 5 ? '#10b981' : '#f59e0b'; // green if synced, yellow if behind
+                        document.getElementById('frameCount').innerHTML = 
+                            `Video: #${currentVideoFrameId} | AI: <span style="color: ${syncColor}">#${data.frameId}</span>`;
+                    }
+                    
+                    // Parse AI result and update sticky detections
+                    if (data.aiResult) {
+                        const aiData = JSON.parse(data.aiResult);
+                        if (aiData.detection && aiData.detection.detections) {
+                            // Store bounding boxes for drawing
+                            currentBoundingBoxes = aiData.detection.detections;
+                            drawBoundingBoxes();
+                            
+                            // Update sticky detections with new results
+                            aiData.detection.detections.forEach(det => {
+                                stickyDetections.set(det.label, {
+                                    confidence: det.confidence,
+                                    timestamp: now,
+                                    count: (stickyDetections.get(det.label)?.count || 0) + 1
+                                });
+                            });
+                        } else {
+                            currentBoundingBoxes = [];
+                            drawBoundingBoxes();
+                        }
+                    }
+                    
+                    // Clean up old detections (older than DETECTION_STICKY_MS)
+                    for (let [label, info] of stickyDetections.entries()) {
+                        if (now - info.timestamp > DETECTION_STICKY_MS) {
+                            stickyDetections.delete(label);
+                        }
+                    }
+                    
+                    // Display sticky detections with confidence and age
+                    if (stickyDetections.size > 0) {
+                        container.innerHTML = Array.from(stickyDetections.entries())
+                            .map(([label, info]) => {
+                                const ageSeconds = ((now - info.timestamp) / 1000).toFixed(1);
+                                const confidence = (info.confidence * 100).toFixed(0);
+                                const opacity = 1 - (now - info.timestamp) / DETECTION_STICKY_MS * 0.5; // fade out
+                                return `<span class="detection-tag" style="opacity: ${opacity}">
+                                    ${label} (${confidence}%) - ${ageSeconds}s ago
+                                </span>`;
+                            }).join('');
+                    } else {
+                        container.innerHTML = '<span style="color: #64748b; font-style: italic;">No objects detected</span>';
+                    }
+                    
+                    document.getElementById('aiStatus').textContent = 'Online';
+                    document.getElementById('aiStatus').style.color = '#10b981';
+                })
+                .catch(() => {
+                    document.getElementById('aiStatus').textContent = 'Offline';
+                    document.getElementById('aiStatus').style.color = '#ef4444';
+                });
+        }
+
+        function updateSensors() {
+            fetch(`${GATEWAY_URL}/api/sensors/latest`)
+                .then(response => response.json())
+                .then(data => {
+                    const container = document.getElementById('sensorData');
+                    if (Object.keys(data).length > 0) {
+                        container.innerHTML = Object.entries(data).map(([type, reading]) => {
+                            const payload = JSON.parse(reading.payload);
+                            const value = payload[type] || 'N/A';
+                            const unit = payload.unit || '';
+                            const timestamp = new Date(reading.timestamp).toLocaleTimeString();
+                            
+                            return `
+                                <div class="sensor-item">
+                                    <div class="sensor-type">${type}</div>
+                                    <div class="sensor-value">${value}${unit}</div>
+                                    <div class="timestamp">${timestamp}</div>
+                                </div>
+                            `;
+                        }).join('');
+                        document.getElementById('sensorStatus').className = 'status-indicator status-online';
+                        document.getElementById('mqttStatus').textContent = 'Connected';
+                        document.getElementById('mqttStatus').style.color = '#10b981';
+                    } else {
+                        container.innerHTML = '<div class="no-data">No sensor data</div>';
+                        document.getElementById('sensorStatus').className = 'status-indicator status-offline';
+                    }
+                })
+                .catch(() => {
+                    document.getElementById('sensorStatus').className = 'status-indicator status-offline';
+                    document.getElementById('mqttStatus').textContent = 'Disconnected';
+                    document.getElementById('mqttStatus').style.color = '#ef4444';
+                });
+        }
+
+        // Check gateway status
+        fetch(`${GATEWAY_URL}/api/video/status`)
+            .then(() => {
+                document.getElementById('gatewayStatus').textContent = 'Online';
+                document.getElementById('gatewayStatus').style.color = '#10b981';
+            })
+            .catch(() => {
+                document.getElementById('gatewayStatus').textContent = 'Offline';
+                document.getElementById('gatewayStatus').style.color = '#ef4444';
+            });
+
+        // Start staggered polling
+        setInterval(updateVideo, VIDEO_POLL_INTERVAL);
+        setInterval(updateAI, AI_POLL_INTERVAL);
+        setInterval(updateSensors, SENSOR_POLL_INTERVAL);
+        
+        // Initial update
+        updateVideo();
+        updateAI();
+        updateSensors();
+    </script>
+</body>
+</html>

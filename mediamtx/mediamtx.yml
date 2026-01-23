@@ -1,0 +1,28 @@
+# MediaMTX configuration for HLS support
+
+# Enable HLS
+hls: yes
+hlsAddress: :8888
+hlsEncryption: no
+hlsServerKey: server.key
+hlsServerCert: server.crt
+hlsAllowOrigin: "*"
+hlsAlwaysRemux: no
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsSegmentMaxSize: 50M
+hlsMuxerCloseAfter: 60s
+
+# RTSP
+rtspAddress: :8554
+
+# Enable API for monitoring
+api: yes
+apiAddress: :9997
+
+# Paths
+paths:
+  drone:
+    source: publisher

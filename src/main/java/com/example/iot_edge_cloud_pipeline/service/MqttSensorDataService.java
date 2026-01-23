@@ -4,15 +4,18 @@ import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.example.iot_edge_cloud_pipeline.model.SensorReading;
+import com.example.iot_edge_cloud_pipeline.controller.SensorController;
 
 @Service
 public class MqttSensorDataService {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final AiInferenceService aiService;
+    private final SensorController sensorController;
 
-    public MqttSensorDataService(AiInferenceService aiService) {
+    public MqttSensorDataService(AiInferenceService aiService, SensorController sensorController) {
         this.aiService = aiService;
+        this.sensorController = sensorController;
     }
 
     public void processSensorData(String topic, String payload) {
@@ -63,7 +66,12 @@ public class MqttSensorDataService {
         String aiResult = aiService.sendForInference("temperature", reading.getRawJson());
         System.out.println("AI Analysis: " + aiResult);
 
-        // TODO: save to database with AI result for dashboard?
+        // store for dashboard
+        sensorController.updateSensorReading(
+                reading.getSensorType(),
+                reading.getTopic(),
+                reading.getRawJson(),
+                aiResult);
     }
 
     private void processHumidity(SensorReading reading) {
@@ -72,6 +80,12 @@ public class MqttSensorDataService {
 
         System.out.println("Humidity: " + humidity + (unit.isEmpty() ? "%" : unit));
 
+        // store for dashboard
+        sensorController.updateSensorReading(
+                reading.getSensorType(),
+                reading.getTopic(),
+                reading.getRawJson(),
+                null);
     }
 
     private void processPressure(SensorReading reading) {
