@@ -1,0 +1,28 @@
+FROM python:3.10-slim
+
+WORKDIR /app
+
+# System deps (OpenCV + common runtime libs)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    libgomp1 \
+    libgl1 \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+
+# Install CPU-only PyTorch from the official CPU wheel index
+# (leave torch/torchvision OUT of requirements.txt, or pin them but install here)
+RUN pip install --no-cache-dir --upgrade pip \
+ && pip install --no-cache-dir torch==2.1.0 torchvision==0.16.0 torchaudio==2.1.0 \
+      --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir -r requirements.txt
+
+COPY app.py .
+COPY yolov5nu.pt .
+
+EXPOSE 5000
+CMD ["python", "app.py"]

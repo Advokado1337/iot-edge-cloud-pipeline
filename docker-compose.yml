@@ -9,6 +9,8 @@ services:
       - ./mosquitto/data:/mosquitto/data
       - ./mosquitto/log:/mosquitto/log
     restart: unless-stopped
+    networks:
+      - iot-network
 
   mediamtx:
     image: bluenviron/mediamtx
@@ -19,3 +21,52 @@ services:
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
     restart: unless-stopped
+    networks:
+      - iot-network
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: iot-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - MQTT_BROKER_URL=tcp://mosquitto:1883
+      - AI_SERVICE_URL=http://ai-service:5000
+      - RTSP_STREAM_URL=rtsp://mediamtx:8554/drone
+    depends_on:
+      - mosquitto
+      - mediamtx
+      - ai-service
+    restart: unless-stopped
+    networks:
+      - iot-network
+
+  ai-service:
+    build:
+      context: ./mock-ai-service
+      dockerfile: Dockerfile.cpu
+    container_name: ai-service
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+    networks:
+      - iot-network
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: dashboard
+    ports:
+      - "80:80"
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    networks:
+      - iot-network
+
+networks:
+  iot-network:
+    driver: bridge

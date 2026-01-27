@@ -10,7 +10,7 @@ app = Flask(__name__)
 
 # Load YOLOv5 nano model (fastest, best for CPU)
 print("[AI] Loading YOLOv5n object detection model...")
-model = YOLO('yolov5n.pt')  # Nano model - 10x faster than DETR on CPU
+model = YOLO('yolov5nu.pt')  # Nano model - 10x faster than DETR on CPU
 print("[AI] Model loaded successfully!")
 
 @app.route('/health', methods=['GET'])

@@ -247,7 +247,11 @@
     </div>
 
     <script>
-        const GATEWAY_URL = 'http://localhost:8080';
+        // Auto-detect Gateway URL based on environment
+        // For local development: http://localhost:8080
+        // For Docker: http://gateway:8080 (or use window.location.hostname)
+        // For production: Set via environment variable injected at build time
+        const GATEWAY_URL = window.GATEWAY_API_URL || `http://${window.location.hostname}:8080`;
         const VIDEO_POLL_INTERVAL = 500;  // 2 FPS for video
         const AI_POLL_INTERVAL = 1000;     // 1 FPS for AI results
         const SENSOR_POLL_INTERVAL = 2000; // 0.5 FPS for sensors

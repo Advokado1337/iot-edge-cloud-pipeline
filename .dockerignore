@@ -1,0 +1,10 @@
+target/
+!target/*.jar
+.git
+.gitignore
+*.md
+.vscode
+.idea
+*.iml
+mosquitto/data
+mosquitto/log
