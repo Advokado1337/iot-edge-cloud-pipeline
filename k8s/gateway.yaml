@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iot-gateway
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-gateway
+    component: iot-edge-pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: iot-gateway
+  template:
+    metadata:
+      labels:
+        app: iot-gateway
+    spec:
+      containers:
+        - name: gateway
+          image: registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: MQTT_BROKER_URL
+              value: "tcp://mosquitto:1883"
+            - name: AI_SERVICE_URL
+              value: "http://ai-service:5000"
+            - name: RTSP_STREAM_URL
+              value: "rtsp://mediamtx:8554/drone"
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "2Gi"
+              cpu: "2000m"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: iot-gateway
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-gateway
+spec:
+  selector:
+    app: iot-gateway
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP

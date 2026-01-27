@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iot-mosquitto
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-mosquitto
+    component: iot-edge-pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: iot-mosquitto
+  template:
+    metadata:
+      labels:
+        app: iot-mosquitto
+    spec:
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2
+          ports:
+            - containerPort: 1883
+          volumeMounts:
+            - name: config
+              mountPath: /mosquitto/config/mosquitto.conf
+              subPath: mosquitto.conf
+            - name: data
+              mountPath: /mosquitto/data
+            - name: log
+              mountPath: /mosquitto/log
+      volumes:
+        - name: config
+          configMap:
+            name: mosquitto-config
+        - name: data
+          emptyDir: {}
+        - name: log
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: iot-mosquitto
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-mosquitto
+spec:
+  selector:
+    app: iot-mosquitto
+  ports:
+    - port: 1883
+      targetPort: 1883
+      protocol: TCP
+  type: ClusterIP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iot-mosquitto-config
+  namespace: ed5ge-rise-default
+data:
+  mosquitto.conf: |
+    listener 1883
+    allow_anonymous true
+    persistence true
+    persistence_location /mosquitto/data/
+    log_dest file /mosquitto/log/mosquitto.log
+    log_dest stdout

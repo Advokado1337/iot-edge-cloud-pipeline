@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iot-ai-service
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-ai-service
+    component: iot-edge-pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: iot-ai-service
+  template:
+    metadata:
+      labels:
+        app: iot-ai-service
+    spec:
+      containers:
+        - name: ai-service
+          image: registry.ice.ri.se/dtse-agvan-thesis/ai-service:gpu
+          ports:
+            - containerPort: 5000
+          env:
+            - name: CUDA_VISIBLE_DEVICES
+              value: "0"
+          resources:
+            requests:
+              memory: "4Gi"
+              cpu: "2000m"
+              nvidia.com/gpu: 1
+            limits:
+              memory: "8Gi"
+              nvidia.com/gpu: 1
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      nodeSelector:
+        accelerator: nvidia-gtx-2080ti
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: iot-ai-service
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-ai-service
+spec:
+  selector:
+    app: iot-ai-service
+  ports:
+    - port: 5000
+      targetPort: 5000
+      protocol: TCP
+  type: ClusterIP
