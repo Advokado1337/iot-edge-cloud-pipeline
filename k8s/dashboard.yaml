@@ -67,11 +67,13 @@ spec:
             pathType: Prefix
             backend:
               service:
-              name: iot-dashboard
-              port:
-                number: 80
-        - path: /api
-          pathType: Prefix
-          backend:
-            service:
-              name: iot-gateway
+                name: iot-dashboard
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: iot-gateway
+                port:
+                  number: 8080
