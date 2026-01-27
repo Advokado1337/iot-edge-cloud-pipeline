@@ -26,7 +26,7 @@ spec:
               memory: "128Mi"
               cpu: "100m"
             limits:
-              memory: "256Mi"
+              memory: "128Mi"
               cpu: "500m"
 ---
 apiVersion: v1
@@ -44,36 +44,3 @@ spec:
       targetPort: 80
       protocol: TCP
   type: ClusterIP
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: iot-pipeline-ingress
-  namespace: ed5ge-rise-default
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-spec:
-  ingressClassName: nginx
-  tls:
-    - hosts:
-        - iot-pipeline.edge-lul.dtse.se
-      secretName: iot-pipeline-tls
-  rules:
-    - host: iot-pipeline.edge-lul.dtse.se
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: iot-dashboard
-                port:
-                  number: 80
-          - path: /api
-            pathType: Prefix
-            backend:
-              service:
-                name: iot-gateway
-                port:
-                  number: 8080

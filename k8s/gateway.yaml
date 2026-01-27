@@ -33,7 +33,7 @@ spec:
               memory: "512Mi"
               cpu: "500m"
             limits:
-              memory: "2Gi"
+              memory: "512Mi"
               cpu: "2000m"
           livenessProbe:
             httpGet:
