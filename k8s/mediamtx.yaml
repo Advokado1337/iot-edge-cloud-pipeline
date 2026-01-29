@@ -1,3 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iot-mediamtx-config
+  namespace: ed5ge-rise-default
+data:
+  mediamtx.yml: |
+    # Minimal config: keep RTSP, disable the rest to reduce listeners/FDS.
+    # You can re-enable later if needed.
+    logLevel: info
+
+    rtsp: yes
+    rtmp: no
+    hls: no
+    webrtc: no
+    srt: no
+
+    # Force RTSP TCP if you want:
+    rtspTransports: [tcp]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,50 +40,36 @@ spec:
           image: bluenviron/mediamtx:latest-ffmpeg
           imagePullPolicy: IfNotPresent
 
-          # Optional but recommended if you ever saw "too many open files"
           command: ["sh", "-lc"]
           args:
             - |
               ulimit -n 65536 || true
-              exec /mediamtx /mediamtx.yml
-
-          env:
-            - name: MTX_RTSPTRANSPORTS
-              value: "tcp"
+              exec mediamtx /mediamtx.yml
 
           ports:
             - containerPort: 8554
               name: rtsp
               protocol: TCP
-            - containerPort: 1935
-              name: rtmp
-              protocol: TCP
-            - containerPort: 8888
-              name: hls
-              protocol: TCP
-            - containerPort: 8889
-              name: webrtc
-              protocol: TCP
-            # WebRTC ICE (UDP) — MediaMTX default is 8189/udp
-            - containerPort: 8189
-              name: webrtc-ice
-              protocol: UDP
+
+          volumeMounts:
+            - name: mediamtx-config
+              mountPath: /mediamtx.yml
+              subPath: mediamtx.yml
 
           resources:
+            # iceguard policy: requests.memory must equal limits.memory
             requests:
               cpu: "100m"
               memory: "512Mi"
             limits:
               cpu: "500m"
               memory: "512Mi"
-          volumeMounts:
-            - name: mediamtx-config
-              mountPath: /mediamtx.yml
-              subPath: mediamtx.yml
+
       volumes:
         - name: mediamtx-config
           configMap:
-            name: mediamtx-config-override
+            name: iot-mediamtx-config
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -77,20 +83,4 @@ spec:
       targetPort: 8554
       protocol: TCP
       name: rtsp
-    - port: 1935
-      targetPort: 1935
-      protocol: TCP
-      name: rtmp
-    - port: 8888
-      targetPort: 8888
-      protocol: TCP
-      name: hls
-    - port: 8889
-      targetPort: 8889
-      protocol: TCP
-      name: webrtc
-    - port: 8189
-      targetPort: 8189
-      protocol: UDP
-      name: webrtc-ice
   type: ClusterIP
