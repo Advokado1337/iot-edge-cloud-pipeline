@@ -5,7 +5,6 @@ metadata:
   namespace: ed5ge-rise-default
   labels:
     app: iot-mediamtx
-    component: iot-edge-pipeline
 spec:
   replicas: 1
   selector:
@@ -15,8 +14,8 @@ spec:
     metadata:
       labels:
         app: iot-mediamtx
-        component: iot-edge-pipeline
     spec:
+      nodeName: p02r09srv05 # <-- CHANGE THIS to the node where the working mediamtx runs
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:latest-ffmpeg
@@ -37,22 +36,12 @@ spec:
             - containerPort: 8889
               name: webrtc
               protocol: TCP
-          resources:
-            requests:
-              cpu: "500m"
-              memory: "1Gi"
-            limits:
-              memory: "1Gi"
-          # no persistent volume mounted for testing; removes Multi-Attach issues
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: iot-mediamtx
   namespace: ed5ge-rise-default
-  labels:
-    app: iot-mediamtx
-    component: iot-edge-pipeline
 spec:
   selector:
     app: iot-mediamtx
