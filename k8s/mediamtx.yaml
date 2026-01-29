@@ -61,6 +61,12 @@ spec:
                 exit 1
               fi
 
+              echo "fd count before exec: $(ls -1 /proc/1/fd 2>/dev/null | wc -l || true)"
+              echo "listing /proc/1/fd (first 50):"
+              ls -l /proc/1/fd 2>/dev/null | head -n 50 || true
+              echo "sleeping 30s to allow debugging (exec will follow)"
+              sleep 30
+
               exec "$BIN" /mediamtx.yml
 
           ports:
