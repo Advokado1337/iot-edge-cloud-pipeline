@@ -15,7 +15,7 @@ spec:
       labels:
         app: iot-mediamtx
     spec:
-      nodeName: p02r09srv05 # <-- CHANGE THIS to the node where the working mediamtx runs
+      # do not pin nodeName; allow scheduler to pick a compatible node
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:latest-ffmpeg
