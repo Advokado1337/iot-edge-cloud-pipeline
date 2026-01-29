@@ -43,7 +43,7 @@ spec:
               memory: "1Gi"
             limits:
               memory: "1Gi"
-
+          # no persistent volume mounted for testing; removes Multi-Attach issues
 ---
 apiVersion: v1
 kind: Service
@@ -54,7 +54,13 @@ metadata:
     app: iot-mediamtx
     component: iot-edge-pipeline
 spec:
-                # no volume mount: run without /videos (no VoD/recording)
+  selector:
+    app: iot-mediamtx
+  ports:
+    - port: 8554
+      targetPort: 8554
+      protocol: TCP
+      name: rtsp
     - port: 1935
       targetPort: 1935
       protocol: TCP
