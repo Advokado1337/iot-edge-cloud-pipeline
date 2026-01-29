@@ -43,16 +43,24 @@ spec:
           command: ["sh", "-lc"]
           args:
             - |
-              echo "Looking for mediamtx binary..."
-              command -v mediamtx || true
-              find / -maxdepth 3 -type f -name "mediamtx" 2>/dev/null | head -n 20
-              BIN="$(find / -maxdepth 3 -type f -name 'mediamtx' 2>/dev/null | head -n 1)"
+              set -eu
+              ulimit -n 65536 || true
+              echo "ulimit -n=$(ulimit -n)"
+              echo "open files limits:"
+              cat /proc/1/limits | grep -i "open files" || true
+
+              # Find binary
+              BIN="$(command -v mediamtx 2>/dev/null || true)"
+              if [ -z "$BIN" ]; then
+                BIN="$(find / -maxdepth 4 -type f -name 'mediamtx' 2>/dev/null | head -n 1 || true)"
+              fi
+
               echo "BIN=$BIN"
               if [ -z "$BIN" ]; then
                 echo "ERROR: mediamtx binary not found"
                 exit 1
               fi
-              ulimit -n 65536 || true
+
               exec "$BIN" /mediamtx.yml
 
           ports:
