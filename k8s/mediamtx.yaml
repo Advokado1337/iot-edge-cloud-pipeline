@@ -56,7 +56,14 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
----
+          volumeMounts:
+            - name: mediamtx-config
+              mountPath: /mediamtx.yml
+              subPath: mediamtx.yml
+      volumes:
+        - name: mediamtx-config
+          configMap:
+            name: mediamtx-config-override
 apiVersion: v1
 kind: Service
 metadata:
