@@ -43,8 +43,17 @@ spec:
           command: ["sh", "-lc"]
           args:
             - |
+              echo "Looking for mediamtx binary..."
+              command -v mediamtx || true
+              find / -maxdepth 3 -type f -name "mediamtx" 2>/dev/null | head -n 20
+              BIN="$(find / -maxdepth 3 -type f -name 'mediamtx' 2>/dev/null | head -n 1)"
+              echo "BIN=$BIN"
+              if [ -z "$BIN" ]; then
+                echo "ERROR: mediamtx binary not found"
+                exit 1
+              fi
               ulimit -n 65536 || true
-              exec mediamtx /mediamtx.yml
+              exec "$BIN" /mediamtx.yml
 
           ports:
             - containerPort: 8554
