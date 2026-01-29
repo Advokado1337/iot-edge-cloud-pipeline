@@ -15,14 +15,22 @@ spec:
       labels:
         app: iot-mediamtx
     spec:
-      # do not pin nodeName; allow scheduler to pick a compatible node
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:latest-ffmpeg
           imagePullPolicy: IfNotPresent
+
+          # Optional but recommended if you ever saw "too many open files"
+          command: ["sh", "-lc"]
+          args:
+            - |
+              ulimit -n 65536 || true
+              exec /mediamtx /mediamtx.yml
+
           env:
             - name: MTX_RTSPTRANSPORTS
               value: "tcp"
+
           ports:
             - containerPort: 8554
               name: rtsp
@@ -36,6 +44,18 @@ spec:
             - containerPort: 8889
               name: webrtc
               protocol: TCP
+            # WebRTC ICE (UDP) — MediaMTX default is 8189/udp
+            - containerPort: 8189
+              name: webrtc-ice
+              protocol: UDP
+
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
 ---
 apiVersion: v1
 kind: Service
@@ -62,4 +82,8 @@ spec:
       targetPort: 8889
       protocol: TCP
       name: webrtc
+    - port: 8189
+      targetPort: 8189
+      protocol: UDP
+      name: webrtc-ice
   type: ClusterIP
