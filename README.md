@@ -11,4 +11,4 @@ docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
 
 kubectl apply -f k8s/
 
-# dont forget to git pull/push
+# dont forget to git pull/pushh
