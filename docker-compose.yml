@@ -63,6 +63,8 @@ services:
       - "80:80"
     depends_on:
       - gateway
+    environment:
+      - GATEWAY_HOST=gateway
     restart: unless-stopped
     networks:
       - iot-network

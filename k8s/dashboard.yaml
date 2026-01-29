@@ -28,6 +28,9 @@ spec:
             limits:
               memory: "128Mi"
               cpu: "500m"
+          env:
+            - name: GATEWAY_HOST
+              value: iot-gateway
 ---
 apiVersion: v1
 kind: Service
