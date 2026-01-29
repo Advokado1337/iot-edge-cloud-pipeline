@@ -1,34 +1,3 @@
-# =========================
-# MediaMTX (RTSP-only) FIX
-# - Uses user-owned ConfigMap name
-# - Disables RTMP/HLS/WebRTC/SRT
-# - Forces RTSP TCP-only
-# - Starts mediamtx with positional config path (NO -c flag)
-# - Attempts to raise ulimit (may be ignored if hard limit is low)
-# =========================
-
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: agvan-mediamtx-config
-  namespace: ed5ge-rise-default
-data:
-  mediamtx.yml: |
-    # Disable unused protocols to reduce open files
-    rtmp: no
-    hls: no
-    webrtc: no
-    srt: no
-
-    # RTSP only (TCP to avoid UDP sockets)
-    rtspAddress: :8554
-    rtspTransport: tcp
-
-    paths:
-      drone:
-        source: publisher
-
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -50,26 +19,37 @@ spec:
     spec:
       containers:
         - name: mediamtx
-          image: bluenviron/mediamtx:latest
-          command: ["/bin/sh", "-lc"]
-          args:
-            - |
-              echo "ULIMIT BEFORE: $(ulimit -n)";
-              grep -i "open files" /proc/1/limits || true;
-              ulimit -n 65536 || echo "FAILED TO RAISE ULIMIT";
-              echo "ULIMIT AFTER:  $(ulimit -n)";
-              exec mediamtx /mediamtx.yml
+          image: bluenviron/mediamtx:latest-ffmpeg
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MTX_RTSPTRANSPORTS
+              value: "tcp"
           ports:
             - containerPort: 8554
               name: rtsp
+              protocol: TCP
+            - containerPort: 1935
+              name: rtmp
+              protocol: TCP
+            - containerPort: 8888
+              name: hls
+              protocol: TCP
+            - containerPort: 8889
+              name: webrtc
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              memory: "1Gi"
           volumeMounts:
-            - name: mediamtx-config
-              mountPath: /mediamtx.yml
-              subPath: mediamtx.yml
+            - name: videos
+              mountPath: /videos
       volumes:
-        - name: mediamtx-config
-          configMap:
-            name: agvan-mediamtx-config
+        - name: videos
+          persistentVolumeClaim:
+            claimName: rtsp-videos-pvc
 
 ---
 apiVersion: v1
@@ -88,4 +68,16 @@ spec:
       targetPort: 8554
       protocol: TCP
       name: rtsp
+    - port: 1935
+      targetPort: 1935
+      protocol: TCP
+      name: rtmp
+    - port: 8888
+      targetPort: 8888
+      protocol: TCP
+      name: hls
+    - port: 8889
+      targetPort: 8889
+      protocol: TCP
+      name: webrtc
   type: ClusterIP
