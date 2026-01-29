@@ -16,16 +16,9 @@ spec:
       labels:
         app: iot-mediamtx
     spec:
-      securityContext:
-        sysctls:
-          - name: fs.inotify.max_user_watches
-            value: "524288"
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx
-          # raise file descriptor limit then start mediamtx
-          command: ["/bin/sh", "-c"]
-          args: ["ulimit -n 65536 && exec mediamtx -c /mediamtx.yml"]
           ports:
             - containerPort: 8554
               name: rtsp
