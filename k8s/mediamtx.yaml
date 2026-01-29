@@ -1,7 +1,14 @@
+# =========================
+# MediaMTX (RTSP-only) FIX
+# - Uses a user-owned ConfigMap name to avoid cluster-managed conflicts
+# - Disables RTMP/HLS/WebRTC/SRT to reduce file descriptor usage
+# - Forces RTSP TCP-only (avoids UDP sockets)
+# =========================
+
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: mediamtx-config
+  name: agvan-mediamtx-config
   namespace: ed5ge-rise-default
 data:
   mediamtx.yml: |
@@ -18,6 +25,7 @@ data:
     paths:
       drone:
         source: publisher
+
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -36,6 +44,7 @@ spec:
     metadata:
       labels:
         app: iot-mediamtx
+        component: iot-edge-pipeline
     spec:
       containers:
         - name: mediamtx
@@ -51,7 +60,8 @@ spec:
       volumes:
         - name: mediamtx-config
           configMap:
-            name: mediamtx-config
+            name: agvan-mediamtx-config
+
 ---
 apiVersion: v1
 kind: Service
@@ -60,6 +70,7 @@ metadata:
   namespace: ed5ge-rise-default
   labels:
     app: iot-mediamtx
+    component: iot-edge-pipeline
 spec:
   selector:
     app: iot-mediamtx
