@@ -1,8 +1,10 @@
 # =========================
 # MediaMTX (RTSP-only) FIX
-# - Uses a user-owned ConfigMap name to avoid cluster-managed conflicts
-# - Disables RTMP/HLS/WebRTC/SRT to reduce file descriptor usage
-# - Forces RTSP TCP-only (avoids UDP sockets)
+# - Uses user-owned ConfigMap name
+# - Disables RTMP/HLS/WebRTC/SRT
+# - Forces RTSP TCP-only
+# - Starts mediamtx with positional config path (NO -c flag)
+# - Attempts to raise ulimit (may be ignored if hard limit is low)
 # =========================
 
 apiVersion: v1
@@ -49,7 +51,14 @@ spec:
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:latest
-          args: ["-c", "/mediamtx.yml"]
+          command: ["/bin/sh", "-lc"]
+          args:
+            - |
+              echo "ULIMIT BEFORE: $(ulimit -n)";
+              grep -i "open files" /proc/1/limits || true;
+              ulimit -n 65536 || echo "FAILED TO RAISE ULIMIT";
+              echo "ULIMIT AFTER:  $(ulimit -n)";
+              exec mediamtx /mediamtx.yml
           ports:
             - containerPort: 8554
               name: rtsp
