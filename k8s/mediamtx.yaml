@@ -43,13 +43,6 @@ spec:
               memory: "1Gi"
             limits:
               memory: "1Gi"
-          volumeMounts:
-            - name: videos
-              mountPath: /videos
-      volumes:
-        - name: videos
-          persistentVolumeClaim:
-            claimName: rtsp-videos-pvc
 
 ---
 apiVersion: v1
@@ -61,13 +54,7 @@ metadata:
     app: iot-mediamtx
     component: iot-edge-pipeline
 spec:
-  selector:
-    app: iot-mediamtx
-  ports:
-    - port: 8554
-      targetPort: 8554
-      protocol: TCP
-      name: rtsp
+                # no volume mount: run without /videos (no VoD/recording)
     - port: 1935
       targetPort: 1935
       protocol: TCP
