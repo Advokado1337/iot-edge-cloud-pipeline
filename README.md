@@ -7,6 +7,11 @@ kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
 docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
 
+#
+
+docker build -t registry.ice.ri.se/dtse-agvan-thesis/gateway:latest -f Dockerfile .
+docker push registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
+
 # then on the cluster
 
 kubectl apply -f k8s/
@@ -43,3 +48,8 @@ ffmpeg -f dshow -i video="USB2.0 HD UVC WebCam" -r 15 -s 640x360 `  -c:v libx264
 > > -loglevel error `  -f dshow -i video="USB2.0 HD UVC WebCam"`
 > > -c:v libx264 -preset ultrafast -tune zerolatency -b:v 2M `
 > > -f rtsp -rtsp_transport tcp rtsp://localhost:8554/drone
+
+# camera 3
+
+ffmpeg -f dshow -i video="USB2.0 HD UVC WebCam" -r 15 -s 640x360 `  -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p`
+-f rtsp -rtsp_transport tcp rtsp://localhost:8554/drone

@@ -254,8 +254,8 @@
         const GATEWAY_URL = (window.GATEWAY_API_URL && window.GATEWAY_API_URL.trim().length > 0)
             ? window.GATEWAY_API_URL.replace(/\/$/, '')
             : '';
-        const VIDEO_POLL_INTERVAL = 500;  // 2 FPS for video
-        const AI_POLL_INTERVAL = 1000;     // 1 FPS for AI results
+        const VIDEO_POLL_INTERVAL = 66; // 15 FPS for video
+        const AI_POLL_INTERVAL = 100   // 1 FPS for AI results
         const SENSOR_POLL_INTERVAL = 2000; // 0.5 FPS for sensors
         const DETECTION_STICKY_MS = 3000;  // Keep detections visible for 3 seconds
 
