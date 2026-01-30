@@ -23,9 +23,9 @@ spec:
             - containerPort: 8080
           env:
             - name: MQTT_BROKER_URL
-              value: "tcp://mosquitto:1883"
+              value: "tcp://iot-mosquitto:1883"
             - name: AI_SERVICE_URL
-              value: "http://ai-service:5000"
+              value: "http://iot-ai-service:5000"
             - name: RTSP_STREAM_URL
               value: "rtsp://iot-mediamtx:8554/drone"
           resources:
