@@ -248,10 +248,12 @@
 
     <script>
         // Auto-detect Gateway URL based on environment
-        // For local development: http://localhost:8080
-        // For Docker: http://gateway:8080 (or use window.location.hostname)
-        // For production: Set via environment variable injected at build time
-        const GATEWAY_URL = window.GATEWAY_API_URL || `http://${window.location.hostname}:8080`;
+        // If `window.GATEWAY_API_URL` is provided (set at build/runtime), use it (trim trailing slash).
+        // Otherwise default to an empty string so API calls use the dashboard proxy (same-origin).
+        // This avoids cross-origin requests to localhost:8080 when the dashboard proxies /api/* internally.
+        const GATEWAY_URL = (window.GATEWAY_API_URL && window.GATEWAY_API_URL.trim().length > 0)
+            ? window.GATEWAY_API_URL.replace(/\/$/, '')
+            : '';
         const VIDEO_POLL_INTERVAL = 500;  // 2 FPS for video
         const AI_POLL_INTERVAL = 1000;     // 1 FPS for AI results
         const SENSOR_POLL_INTERVAL = 2000; // 0.5 FPS for sensors
