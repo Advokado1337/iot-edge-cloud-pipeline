@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.Iterator;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -31,9 +32,9 @@ public class VideoStreamService {
 
     private FFmpegFrameGrabber grabber;
     private Thread processingThread;
-    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService aiExecutor;
     private final AtomicBoolean running = new AtomicBoolean(false);
-    private final AtomicBoolean aiProcessing = new AtomicBoolean(false);
+    private final AtomicInteger aiInflight = new AtomicInteger(0);
     private final AtomicReference<byte[]> latestFrame = new AtomicReference<>();
     private final AtomicReference<String> latestAiResult = new AtomicReference<>();
     private final AtomicReference<Long> latestFrameId = new AtomicReference<>(0L);
@@ -50,12 +51,14 @@ public class VideoStreamService {
             @Value("${rtsp.stream.url}") String rtspUrl,
             @Value("${rtsp.frame.rate}") int frameRate,
             @Value("${rtsp.enabled}") boolean enabled,
-            @Value("${rtsp.jpeg.quality}") float jpegQuality) {
+            @Value("${rtsp.jpeg.quality}") float jpegQuality,
+            @Value("${rtsp.ai.concurrent:2}") int aiConcurrent) {
         this.aiInferenceService = aiInferenceService;
         this.rtspUrl = rtspUrl;
         this.frameRate = frameRate;
         this.enabled = enabled;
         this.jpegQuality = jpegQuality;
+        this.aiExecutor = Executors.newFixedThreadPool(Math.max(1, aiConcurrent));
     }
 
     public void start() {
@@ -248,9 +251,11 @@ public class VideoStreamService {
             latestFrame.set(imageBytes);
             latestFrameId.set(frameCount);
 
-            // Send to AI service only if not currently processing (drop frames to prevent
-            // queue buildup)
-            if (aiProcessing.compareAndSet(false, true)) {
+            // Send to AI service with limited concurrency to avoid queue buildup.
+            // Allows up to 'aiConcurrent' in-flight requests (configured in
+            // application.properties)
+            if (aiInflight.get() < ((java.util.concurrent.ThreadPoolExecutor) aiExecutor).getMaximumPoolSize()) {
+                aiInflight.incrementAndGet();
                 long timestamp = System.currentTimeMillis();
                 String cameraId = "gateway-rtsp-stream";
                 long currentFrameNum = frameCount;
@@ -265,13 +270,13 @@ public class VideoStreamService {
                         System.err
                                 .println("[AI] Inference error for frame #" + currentFrameNum + ": " + e.getMessage());
                     } finally {
-                        aiProcessing.set(false);
+                        aiInflight.decrementAndGet();
                     }
                 });
             } else {
                 framesSkipped++;
                 if (framesSkipped % 10 == 0) {
-                    System.out.println("[AI] Skipped " + framesSkipped + " frames (AI busy)");
+                    System.out.println("[AI] Skipped " + framesSkipped + " frames (AI queue full)");
                 }
             }
 
