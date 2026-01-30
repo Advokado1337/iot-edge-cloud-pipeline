@@ -24,7 +24,9 @@ kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
 # dashboard
 
 ssh -L 8081:127.0.0.1:8081 edge-ai-ICE -N
+kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
 
 # RTSP
 
 ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
+kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8554:8554
