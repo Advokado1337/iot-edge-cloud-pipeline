@@ -12,3 +12,19 @@ docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
 kubectl apply -f k8s/
 
 # dont forget to git pull/pushh
+
+#
+
+kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
+
+# no interaction tunnel remove -N for interactive terminal
+
+# on local setup
+
+# dashboard
+
+ssh -L 8081:127.0.0.1:8081 edge-ai-ICE -N
+
+# RTSP
+
+ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N

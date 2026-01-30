@@ -5,18 +5,35 @@ metadata:
   namespace: ed5ge-rise-default
 data:
   mediamtx.yml: |
-    # Minimal config: keep RTSP, disable the rest to reduce listeners/FDS.
-    # You can re-enable later if needed.
-    logLevel: info
+    # MediaMTX configuration
 
-    rtsp: yes
+    # Disable unused protocols to reduce open files
     rtmp: no
-    hls: no
     webrtc: no
     srt: no
 
-    # Force RTSP TCP if you want:
-    rtspTransports: [tcp]
+    # RTSP (force TCP only to reduce UDP sockets)
+    rtspAddress: :8554
+    rtspTransport: tcp
+
+    # Enable HLS (optional)
+    hls: yes
+    hlsAddress: :8888
+    hlsVariant: lowLatency
+    hlsSegmentCount: 7
+    hlsSegmentDuration: 1s
+    hlsPartDuration: 200ms
+    hlsMuxerCloseAfter: 60s
+    hlsAllowOrigin: "*"
+
+    # Enable API for monitoring
+    api: yes
+    apiAddress: :9997
+
+    # Explicitly allow the "drone" path for publishers
+    paths:
+      drone:
+        source: publisher
 ---
 apiVersion: apps/v1
 kind: Deployment
