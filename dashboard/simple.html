@@ -332,9 +332,12 @@
             updateMode('webrtc-connecting');
             
             try {
-                // Create peer connection
+                // Create peer connection with STUN servers for NAT traversal
                 pc = new RTCPeerConnection({
-                    iceServers: [] // Empty for same-network, add STUN/TURN for WAN
+                    iceServers: [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun1.l.google.com:19302' }
+                    ]
                 });
                 
                 // Handle incoming tracks

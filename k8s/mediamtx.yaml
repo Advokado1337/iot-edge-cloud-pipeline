@@ -20,8 +20,10 @@ data:
     webrtc: yes
     webrtcAddress: :8889
     webrtcAllowOrigin: "*"
-    # ICE servers - empty for same-network, add STUN/TURN for WAN
-    webrtcICEServers2: []
+    # STUN servers for NAT traversal
+    webrtcICEServers2:
+      - url: stun:stun.l.google.com:19302
+      - url: stun:stun1.l.google.com:19302
 
     # HLS as fallback
     hls: yes

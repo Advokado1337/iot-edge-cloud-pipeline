@@ -15,9 +15,10 @@ webrtc: yes
 webrtcAddress: :8889
 
 # ICE configuration for WebRTC
-# For local/same-network: use host candidates
-# For NAT/WAN: would need STUN/TURN servers
-webrtcICEServers2: []
+# STUN servers for NAT traversal
+webrtcICEServers2:
+  - url: stun:stun.l.google.com:19302
+  - url: stun:stun1.l.google.com:19302
 webrtcAllowOrigin: "*"
 
 # HLS (keep as fallback for incompatible browsers)
