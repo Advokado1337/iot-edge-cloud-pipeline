@@ -254,16 +254,32 @@
         const GATEWAY_URL = (window.GATEWAY_API_URL && window.GATEWAY_API_URL.trim().length > 0)
             ? window.GATEWAY_API_URL.replace(/\/$/, '')
             : '';
-        const VIDEO_POLL_INTERVAL = 66; // 15 FPS for video
-        const AI_POLL_INTERVAL = 100   // 1 FPS for AI results
+        
+        // WebSocket URL - construct from GATEWAY_URL or use same host
+        const WS_URL = GATEWAY_URL 
+            ? GATEWAY_URL.replace(/^http/, 'ws') + '/ws/video'
+            : `ws://${window.location.host}/ws/video`;
+        
+        // Polling intervals (fallback when WebSocket unavailable)
+        const VIDEO_POLL_INTERVAL = 66;   // 15 FPS for video
+        const AI_POLL_INTERVAL = 100;     // 10 FPS for AI results
         const SENSOR_POLL_INTERVAL = 2000; // 0.5 FPS for sensors
         const DETECTION_STICKY_MS = 3000;  // Keep detections visible for 3 seconds
+        const WS_RECONNECT_DELAY = 2000;   // Reconnect delay in ms
 
         let frameCount = 0;
         let lastFrameTime = Date.now();
         let currentVideoFrameId = 0;
+        let currentAiFrameId = 0;
         let stickyDetections = new Map(); // Map<label, {confidence, timestamp, count}>
         let currentBoundingBoxes = []; // Store current bboxes for drawing
+        
+        // WebSocket state
+        let ws = null;
+        let wsConnected = false;
+        let useWebSocket = true; // Prefer WebSocket, fallback to polling
+        let pollingIntervals = []; // Store polling interval IDs for cleanup
+        let lastInferenceMs = 0;
 
         function drawBoundingBoxes() {
             const canvas = document.getElementById('bboxCanvas');
@@ -308,7 +324,215 @@
             });
         }
 
-        function updateVideo() {
+        // ==================== WebSocket Implementation ====================
+        
+        function connectWebSocket() {
+            if (ws && ws.readyState === WebSocket.OPEN) return;
+            
+            console.log('[WS] Connecting to:', WS_URL);
+            ws = new WebSocket(WS_URL);
+            ws.binaryType = 'arraybuffer';
+            
+            ws.onopen = () => {
+                console.log('[WS] Connected');
+                wsConnected = true;
+                updateConnectionStatus('WebSocket', true);
+                
+                // Stop polling if it was running
+                stopPolling();
+            };
+            
+            ws.onmessage = (event) => {
+                if (event.data instanceof ArrayBuffer) {
+                    // Binary message: video frame with 8-byte frame ID header
+                    handleBinaryFrame(event.data);
+                } else {
+                    // Text message: JSON (AI result, metrics, etc.)
+                    handleJsonMessage(JSON.parse(event.data));
+                }
+            };
+            
+            ws.onclose = (event) => {
+                console.log('[WS] Disconnected:', event.reason || 'Connection closed');
+                wsConnected = false;
+                updateConnectionStatus('WebSocket', false);
+                
+                // Attempt reconnect after delay
+                if (useWebSocket) {
+                    setTimeout(connectWebSocket, WS_RECONNECT_DELAY);
+                }
+                
+                // Start polling as fallback
+                startPolling();
+            };
+            
+            ws.onerror = (error) => {
+                console.error('[WS] Error:', error);
+                // Will trigger onclose, which handles reconnect
+            };
+        }
+        
+        function handleBinaryFrame(data) {
+            // First 8 bytes are frame ID (BigInt64)
+            const view = new DataView(data);
+            const frameId = Number(view.getBigInt64(0));
+            
+            // Rest is JPEG data
+            const jpegData = data.slice(8);
+            const blob = new Blob([jpegData], { type: 'image/jpeg' });
+            
+            const img = document.getElementById('videoFeed');
+            const noVideo = document.getElementById('noVideo');
+            
+            // Revoke previous blob URL to prevent memory leak
+            if (img.src.startsWith('blob:')) {
+                URL.revokeObjectURL(img.src);
+            }
+            
+            img.src = URL.createObjectURL(blob);
+            img.onload = () => drawBoundingBoxes();
+            noVideo.style.display = 'none';
+            
+            currentVideoFrameId = frameId;
+            frameCount++;
+            
+            // Update FPS
+            const now = Date.now();
+            const timeDiff = (now - lastFrameTime) / 1000;
+            const fps = timeDiff > 0 ? (1 / timeDiff).toFixed(1) : 0;
+            lastFrameTime = now;
+            
+            document.getElementById('fps').textContent = fps;
+            document.getElementById('videoStatus').className = 'status-indicator status-online';
+            document.getElementById('streamStatus').textContent = 'Active (WS)';
+            document.getElementById('streamStatus').style.color = '#10b981';
+            
+            updateFrameIdDisplay();
+        }
+        
+        function handleJsonMessage(data) {
+            switch (data.type) {
+                case 'connected':
+                    console.log('[WS] Session established:', data.sessionId);
+                    break;
+                    
+                case 'ai_result':
+                    handleAiResult(data);
+                    break;
+                    
+                case 'metrics':
+                    handleMetrics(data);
+                    break;
+                    
+                case 'pong':
+                    // Latency measurement response
+                    break;
+            }
+        }
+        
+        function handleAiResult(data) {
+            const container = document.getElementById('detections');
+            const now = Date.now();
+            
+            currentAiFrameId = data.frameId;
+            lastInferenceMs = data.inferenceMs || 0;
+            
+            // Update latency display with inference time
+            document.getElementById('latency').textContent = lastInferenceMs + 'ms';
+            
+            // Parse AI result
+            if (data.aiResult) {
+                const aiData = typeof data.aiResult === 'string' 
+                    ? JSON.parse(data.aiResult) 
+                    : data.aiResult;
+                    
+                if (aiData.detection && aiData.detection.detections) {
+                    currentBoundingBoxes = aiData.detection.detections;
+                    drawBoundingBoxes();
+                    
+                    // Update sticky detections
+                    aiData.detection.detections.forEach(det => {
+                        stickyDetections.set(det.label, {
+                            confidence: det.confidence,
+                            timestamp: now,
+                            count: (stickyDetections.get(det.label)?.count || 0) + 1
+                        });
+                    });
+                } else {
+                    currentBoundingBoxes = [];
+                    drawBoundingBoxes();
+                }
+            }
+            
+            // Clean up old detections
+            for (let [label, info] of stickyDetections.entries()) {
+                if (now - info.timestamp > DETECTION_STICKY_MS) {
+                    stickyDetections.delete(label);
+                }
+            }
+            
+            // Display sticky detections
+            displayDetections(container, now);
+            
+            document.getElementById('aiStatus').textContent = 'Online';
+            document.getElementById('aiStatus').style.color = '#10b981';
+            
+            updateFrameIdDisplay();
+        }
+        
+        function handleMetrics(data) {
+            // Server-side metrics (optional display)
+            console.log('[Metrics]', `FPS: ${data.fps}, Grab: ${data.avgGrabMs}ms, Encode: ${data.avgEncodeMs}ms, Clients: ${data.connectedClients}`);
+        }
+        
+        function updateFrameIdDisplay() {
+            const frameDiff = currentVideoFrameId - currentAiFrameId;
+            const syncColor = frameDiff <= 5 ? '#10b981' : '#f59e0b';
+            document.getElementById('frameCount').innerHTML = 
+                `Video: #${currentVideoFrameId} | AI: <span style="color: ${syncColor}">#${currentAiFrameId}</span>`;
+        }
+        
+        function displayDetections(container, now) {
+            if (stickyDetections.size > 0) {
+                container.innerHTML = Array.from(stickyDetections.entries())
+                    .map(([label, info]) => {
+                        const ageSeconds = ((now - info.timestamp) / 1000).toFixed(1);
+                        const confidence = (info.confidence * 100).toFixed(0);
+                        const opacity = 1 - (now - info.timestamp) / DETECTION_STICKY_MS * 0.5;
+                        return `<span class="detection-tag" style="opacity: ${opacity}">
+                            ${label} (${confidence}%) - ${ageSeconds}s ago
+                        </span>`;
+                    }).join('');
+            } else {
+                container.innerHTML = '<span style="color: #64748b; font-style: italic;">No objects detected</span>';
+            }
+        }
+        
+        function updateConnectionStatus(type, connected) {
+            document.getElementById('gatewayStatus').textContent = connected ? `Online (${type})` : 'Reconnecting...';
+            document.getElementById('gatewayStatus').style.color = connected ? '#10b981' : '#f59e0b';
+        }
+
+        // ==================== HTTP Polling Fallback ====================
+        
+        function startPolling() {
+            if (wsConnected) return; // Don't poll if WebSocket is connected
+            
+            console.log('[Polling] Starting HTTP fallback');
+            
+            pollingIntervals.push(setInterval(updateVideoPolling, VIDEO_POLL_INTERVAL));
+            pollingIntervals.push(setInterval(updateAIPolling, AI_POLL_INTERVAL));
+        }
+        
+        function stopPolling() {
+            console.log('[Polling] Stopping HTTP fallback');
+            pollingIntervals.forEach(id => clearInterval(id));
+            pollingIntervals = [];
+        }
+
+        function updateVideoPolling() {
+            if (wsConnected) return;
+            
             const startTime = Date.now();
             const img = document.getElementById('videoFeed');
             const noVideo = document.getElementById('noVideo');
@@ -320,8 +544,11 @@
                     return response.blob();
                 })
                 .then(blob => {
+                    if (img.src.startsWith('blob:')) {
+                        URL.revokeObjectURL(img.src);
+                    }
                     img.src = URL.createObjectURL(blob);
-                    img.onload = () => drawBoundingBoxes(); // Redraw boxes when image loads
+                    img.onload = () => drawBoundingBoxes();
                     noVideo.style.display = 'none';
                     frameCount++;
                     
@@ -332,10 +559,11 @@
                     
                     document.getElementById('fps').textContent = fps;
                     document.getElementById('latency').textContent = (Date.now() - startTime) + 'ms';
-                    document.getElementById('frameCount').textContent = `Video: #${currentVideoFrameId}`;
                     document.getElementById('videoStatus').className = 'status-indicator status-online';
-                    document.getElementById('streamStatus').textContent = 'Active';
+                    document.getElementById('streamStatus').textContent = 'Active (Poll)';
                     document.getElementById('streamStatus').style.color = '#10b981';
+                    
+                    updateFrameIdDisplay();
                 })
                 .catch(() => {
                     noVideo.style.display = 'block';
@@ -346,30 +574,26 @@
                 });
         }
 
-        function updateAI() {
+        function updateAIPolling() {
+            if (wsConnected) return;
+            
             fetch(`${GATEWAY_URL}/api/video/latest-result`)
                 .then(response => response.json())
                 .then(data => {
                     const container = document.getElementById('detections');
                     const now = Date.now();
                     
-                    // Update frame ID indicator
                     if (data.frameId) {
-                        const frameDiff = currentVideoFrameId - data.frameId;
-                        const syncColor = frameDiff <= 5 ? '#10b981' : '#f59e0b'; // green if synced, yellow if behind
-                        document.getElementById('frameCount').innerHTML = 
-                            `Video: #${currentVideoFrameId} | AI: <span style="color: ${syncColor}">#${data.frameId}</span>`;
+                        currentAiFrameId = data.frameId;
+                        updateFrameIdDisplay();
                     }
                     
-                    // Parse AI result and update sticky detections
                     if (data.aiResult) {
                         const aiData = JSON.parse(data.aiResult);
                         if (aiData.detection && aiData.detection.detections) {
-                            // Store bounding boxes for drawing
                             currentBoundingBoxes = aiData.detection.detections;
                             drawBoundingBoxes();
                             
-                            // Update sticky detections with new results
                             aiData.detection.detections.forEach(det => {
                                 stickyDetections.set(det.label, {
                                     confidence: det.confidence,
@@ -383,27 +607,13 @@
                         }
                     }
                     
-                    // Clean up old detections (older than DETECTION_STICKY_MS)
                     for (let [label, info] of stickyDetections.entries()) {
                         if (now - info.timestamp > DETECTION_STICKY_MS) {
                             stickyDetections.delete(label);
                         }
                     }
                     
-                    // Display sticky detections with confidence and age
-                    if (stickyDetections.size > 0) {
-                        container.innerHTML = Array.from(stickyDetections.entries())
-                            .map(([label, info]) => {
-                                const ageSeconds = ((now - info.timestamp) / 1000).toFixed(1);
-                                const confidence = (info.confidence * 100).toFixed(0);
-                                const opacity = 1 - (now - info.timestamp) / DETECTION_STICKY_MS * 0.5; // fade out
-                                return `<span class="detection-tag" style="opacity: ${opacity}">
-                                    ${label} (${confidence}%) - ${ageSeconds}s ago
-                                </span>`;
-                            }).join('');
-                    } else {
-                        container.innerHTML = '<span style="color: #64748b; font-style: italic;">No objects detected</span>';
-                    }
+                    displayDetections(container, now);
                     
                     document.getElementById('aiStatus').textContent = 'Online';
                     document.getElementById('aiStatus').style.color = '#10b981';
@@ -449,26 +659,31 @@
                 });
         }
 
+        // ==================== Initialization ====================
+        
         // Check gateway status
         fetch(`${GATEWAY_URL}/api/video/status`)
-            .then(() => {
+            .then(response => response.json())
+            .then(data => {
                 document.getElementById('gatewayStatus').textContent = 'Online';
                 document.getElementById('gatewayStatus').style.color = '#10b981';
+                console.log('[Init] Gateway status:', data);
             })
             .catch(() => {
                 document.getElementById('gatewayStatus').textContent = 'Offline';
                 document.getElementById('gatewayStatus').style.color = '#ef4444';
             });
 
-        // Start staggered polling
-        setInterval(updateVideo, VIDEO_POLL_INTERVAL);
-        setInterval(updateAI, AI_POLL_INTERVAL);
+        // Start WebSocket connection (will fallback to polling if unavailable)
+        connectWebSocket();
+        
+        // Sensor polling (still uses HTTP since it's low frequency)
         setInterval(updateSensors, SENSOR_POLL_INTERVAL);
         
-        // Initial update
-        updateVideo();
-        updateAI();
+        // Initial sensor update
         updateSensors();
+        
+        console.log('[Init] Dashboard started. WebSocket URL:', WS_URL);
     </script>
 </body>
 </html>

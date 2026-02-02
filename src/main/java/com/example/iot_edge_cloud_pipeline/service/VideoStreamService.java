@@ -1,5 +1,6 @@
 package com.example.iot_edge_cloud_pipeline.service;
 
+import com.example.iot_edge_cloud_pipeline.handler.VideoWebSocketHandler;
 import org.bytedeco.javacv.FFmpegFrameGrabber;
 import org.bytedeco.javacv.Frame;
 import org.bytedeco.javacv.Java2DFrameConverter;
@@ -25,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class VideoStreamService {
 
     private final AiInferenceService aiInferenceService;
+    private final VideoWebSocketHandler webSocketHandler;
     private final String rtspUrl;
     private final int frameRate;
     private final boolean enabled;
@@ -48,12 +50,14 @@ public class VideoStreamService {
 
     public VideoStreamService(
             AiInferenceService aiInferenceService,
+            VideoWebSocketHandler webSocketHandler,
             @Value("${rtsp.stream.url}") String rtspUrl,
             @Value("${rtsp.frame.rate}") int frameRate,
             @Value("${rtsp.enabled}") boolean enabled,
             @Value("${rtsp.jpeg.quality}") float jpegQuality,
             @Value("${rtsp.ai.concurrent:2}") int aiConcurrent) {
         this.aiInferenceService = aiInferenceService;
+        this.webSocketHandler = webSocketHandler;
         this.rtspUrl = rtspUrl;
         this.frameRate = frameRate;
         this.enabled = enabled;
@@ -161,12 +165,18 @@ public class VideoStreamService {
                             // Log performance stats every 5 seconds
                             long now = System.currentTimeMillis();
                             if (now - lastLogTime >= 5000) {
+                                double avgGrab = totalGrabTime / (double) processedInPeriod;
+                                double avgEncode = totalEncodeTime / (double) processedInPeriod;
+                                double fps = processedInPeriod / 5.0;
+
                                 System.out.println(String.format(
-                                        "[PERF] Last 5s: Avg grab=%.1fms, Avg encode=%.1fms, Processed=%d, Skipped=%d",
-                                        totalGrabTime / (double) processedInPeriod,
-                                        totalEncodeTime / (double) processedInPeriod,
-                                        processedInPeriod,
-                                        framesSkipped));
+                                        "[PERF] Last 5s: Avg grab=%.1fms, Avg encode=%.1fms, Processed=%d, Skipped=%d, WS clients=%d",
+                                        avgGrab, avgEncode, processedInPeriod, framesSkipped,
+                                        webSocketHandler.getConnectedClientCount()));
+
+                                // Broadcast metrics to WebSocket clients
+                                webSocketHandler.broadcastMetrics(fps, avgGrab, avgEncode, framesSkipped);
+
                                 lastLogTime = now;
                                 totalGrabTime = 0;
                                 totalEncodeTime = 0;
@@ -251,6 +261,9 @@ public class VideoStreamService {
             latestFrame.set(imageBytes);
             latestFrameId.set(frameCount);
 
+            // Broadcast frame via WebSocket (immediate push to all connected clients)
+            webSocketHandler.broadcastFrame(imageBytes, frameCount);
+
             // Send to AI service with limited concurrency to avoid queue buildup.
             // Allows up to 'aiConcurrent' in-flight requests (configured in
             // application.properties)
@@ -261,11 +274,19 @@ public class VideoStreamService {
                 long currentFrameNum = frameCount;
 
                 aiExecutor.submit(() -> {
+                    long inferenceStart = System.currentTimeMillis();
                     try {
                         String aiResult = aiInferenceService.sendImageForInference(imageBytes, cameraId, timestamp);
+                        long inferenceTime = System.currentTimeMillis() - inferenceStart;
+
                         latestAiResult.set(aiResult);
                         latestAiFrameId.set(currentFrameNum);
-                        System.out.println("[AI] Inference complete for frame #" + currentFrameNum);
+
+                        // Broadcast AI result via WebSocket (immediate push)
+                        webSocketHandler.broadcastAiResult(aiResult, currentFrameNum, inferenceTime);
+
+                        System.out.println("[AI] Inference complete for frame #" + currentFrameNum +
+                                " (" + inferenceTime + "ms)");
                     } catch (Exception e) {
                         System.err
                                 .println("[AI] Inference error for frame #" + currentFrameNum + ": " + e.getMessage());

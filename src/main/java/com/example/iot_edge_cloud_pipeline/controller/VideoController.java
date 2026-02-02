@@ -1,5 +1,6 @@
 package com.example.iot_edge_cloud_pipeline.controller;
 
+import com.example.iot_edge_cloud_pipeline.handler.VideoWebSocketHandler;
 import com.example.iot_edge_cloud_pipeline.service.VideoStreamService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -15,9 +16,11 @@ import java.util.Map;
 public class VideoController {
 
     private final VideoStreamService videoStreamService;
+    private final VideoWebSocketHandler webSocketHandler;
 
-    public VideoController(VideoStreamService videoStreamService) {
+    public VideoController(VideoStreamService videoStreamService, VideoWebSocketHandler webSocketHandler) {
         this.videoStreamService = videoStreamService;
+        this.webSocketHandler = webSocketHandler;
     }
 
     @GetMapping("/latest-frame")
@@ -59,6 +62,8 @@ public class VideoController {
         status.put("running", videoStreamService.isRunning());
         status.put("frames_processed", videoStreamService.getFrameCount());
         status.put("stream_info", videoStreamService.getStreamInfo());
+        status.put("websocket_clients", webSocketHandler.getConnectedClientCount());
+        status.put("websocket_stats", webSocketHandler.getStats());
 
         return ResponseEntity.ok(status);
     }
