@@ -5,7 +5,7 @@ metadata:
   namespace: ed5ge-rise-default
 data:
   mediamtx.yml: |
-    # MediaMTX Phase 2: WebRTC enabled for low-latency browser playback
+    # MediaMTX configuration for low-latency streaming
     logLevel: info
 
     # RTSP for camera ingest
@@ -16,16 +16,7 @@ data:
     rtmp: no
     srt: no
 
-    # Enable WebRTC for low-latency browser playback (<300ms)
-    webrtc: yes
-    webrtcAddress: :8889
-    webrtcAllowOrigin: "*"
-    # STUN servers for NAT traversal
-    webrtcICEServers2:
-      - url: stun:stun.l.google.com:19302
-      - url: stun:stun1.l.google.com:19302
-
-    # HLS as fallback
+    # HLS for browser playback
     hls: yes
     hlsAddress: :8888
     hlsVariant: lowLatency
@@ -91,9 +82,6 @@ spec:
             - containerPort: 8554
               name: rtsp
               protocol: TCP
-            - containerPort: 8889
-              name: webrtc
-              protocol: TCP
             - containerPort: 8888
               name: hls
               protocol: TCP
@@ -130,10 +118,6 @@ spec:
       targetPort: 8554
       protocol: TCP
       name: rtsp
-    - port: 8889
-      targetPort: 8889
-      protocol: TCP
-      name: webrtc
     - port: 8888
       targetPort: 8888
       protocol: TCP

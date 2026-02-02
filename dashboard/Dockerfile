@@ -1,8 +1,7 @@
 FROM nginx:alpine
 
-# Default backend hosts for Docker Compose; overridden in Kubernetes manifest
+# Default backend host for Docker Compose; overridden in Kubernetes manifest
 ENV GATEWAY_HOST=gateway
-ENV MEDIAMTX_HOST=mediamtx
 
 # Install envsubst (gettext) so we can substitute runtime env into nginx config
 RUN apk add --no-cache gettext
@@ -15,4 +14,4 @@ COPY simple.html /usr/share/nginx/html/
 
 EXPOSE 80
 
-CMD /bin/sh -c "envsubst '\$GATEWAY_HOST \$MEDIAMTX_HOST' < /etc/nginx/conf.d/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"
+CMD /bin/sh -c "envsubst '\$GATEWAY_HOST' < /etc/nginx/conf.d/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"

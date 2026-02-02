@@ -36,10 +36,10 @@ kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
 ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
 kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8554:8554
 
-# webRTC
+<!-- # webRTC
 
 ssh -L 8889:127.0.0.1:8889 edge-ai-ICE -N
-kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8889:8889
+kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8889:8889 -->
 
 # Camera 1 — PowerShell, using default ffmpeg on PATH (single-line)
 

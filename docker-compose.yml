@@ -18,7 +18,6 @@ services:
     ports:
       - "8554:8554"
       - "8888:8888"
-      - "8889:8889"
     volumes:
       - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
     restart: unless-stopped
@@ -64,10 +63,8 @@ services:
       - "80:80"
     depends_on:
       - gateway
-      - mediamtx
     environment:
       - GATEWAY_HOST=gateway
-      - MEDIAMTX_HOST=mediamtx
     restart: unless-stopped
     networks:
       - iot-network

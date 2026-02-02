@@ -31,8 +31,6 @@ spec:
           env:
             - name: GATEWAY_HOST
               value: iot-gateway
-            - name: MEDIAMTX_HOST
-              value: iot-mediamtx
 ---
 apiVersion: v1
 kind: Service

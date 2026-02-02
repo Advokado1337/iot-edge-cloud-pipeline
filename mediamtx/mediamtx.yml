@@ -1,5 +1,4 @@
 # MediaMTX configuration for low-latency streaming
-# Phase 2: WebRTC enabled for browser playback
 
 # Disable unused protocols
 rtmp: no
@@ -10,18 +9,7 @@ rtsp: yes
 rtspAddress: :8554
 protocols: [tcp]
 
-# Enable WebRTC for low-latency browser playback
-webrtc: yes
-webrtcAddress: :8889
-
-# ICE configuration for WebRTC
-# STUN servers for NAT traversal
-webrtcICEServers2:
-  - url: stun:stun.l.google.com:19302
-  - url: stun:stun1.l.google.com:19302
-webrtcAllowOrigin: "*"
-
-# HLS (keep as fallback for incompatible browsers)
+# HLS for browser playback
 hls: yes
 hlsAddress: :8888
 hlsVariant: lowLatency

@@ -64,7 +64,6 @@
             overflow: hidden;
         }
 
-        .video-container video,
         .video-container img {
             position: absolute;
             top: 0;
@@ -186,7 +185,6 @@
             </h2>
             
             <div class="video-container">
-                <video id="webrtcVideo" autoplay playsinline muted style="display: none;"></video>
                 <img id="videoFeed" src="" alt="Loading video..." style="display: none;">
                 <canvas id="bboxCanvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
                 <div class="no-data" id="noVideo">Connecting to stream...</div>
@@ -202,8 +200,8 @@
                     <div class="stat-value" id="latency">-</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-label">Mode</div>
-                    <div class="stat-value" id="frameCount" style="font-size: 14px;">-</div>
+                    <div class="stat-label">Frames</div>
+                    <div class="stat-value" id="frameCount">0</div>
                 </div>
             </div>
 
@@ -256,44 +254,35 @@
             ? window.GATEWAY_API_URL.replace(/\/$/, '')
             : '';
         
-        // WebSocket URL for AI results
+        // WebSocket URL for video and AI results
         const WS_URL = GATEWAY_URL 
             ? GATEWAY_URL.replace(/^http/, 'ws') + '/ws/video'
             : `ws://${window.location.host}/ws/video`;
-        
-        // WebRTC WHEP URL (MediaMTX endpoint)
-        const WEBRTC_URL = `${window.location.origin}/webrtc/drone/whep`;
         
         // Intervals and settings
         const SENSOR_POLL_INTERVAL = 2000;
         const DETECTION_STICKY_MS = 3000;
         const WS_RECONNECT_DELAY = 2000;
-        const WEBRTC_RECONNECT_DELAY = 3000;
 
         // State
         let stickyDetections = new Map();
         let currentBoundingBoxes = [];
         let ws = null;
         let wsConnected = false;
-        let pc = null; // RTCPeerConnection
-        let webrtcConnected = false;
-        let currentMode = 'connecting';
+        let frameCount = 0;
+        let lastFpsTime = Date.now();
+        let fpsFrameCount = 0;
         let lastInferenceMs = 0;
-        let videoFps = 0;
 
         // ==================== Bounding Box Drawing ====================
         
         function drawBoundingBoxes() {
             const canvas = document.getElementById('bboxCanvas');
-            const video = document.getElementById('webrtcVideo');
             const img = document.getElementById('videoFeed');
-            
-            // Use video dimensions if WebRTC is active, otherwise use image
-            const sourceElement = webrtcConnected ? video : img;
             const ctx = canvas.getContext('2d');
             
-            canvas.width = sourceElement.clientWidth;
-            canvas.height = sourceElement.clientHeight;
+            canvas.width = img.clientWidth;
+            canvas.height = img.clientHeight;
             
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             
@@ -325,112 +314,7 @@
             });
         }
 
-        // ==================== WebRTC Implementation (WHEP) ====================
-        
-        async function connectWebRTC() {
-            console.log('[WebRTC] Connecting to:', WEBRTC_URL);
-            updateMode('webrtc-connecting');
-            
-            try {
-                // Create peer connection with STUN servers for NAT traversal
-                pc = new RTCPeerConnection({
-                    iceServers: [
-                        { urls: 'stun:stun.l.google.com:19302' },
-                        { urls: 'stun:stun1.l.google.com:19302' }
-                    ]
-                });
-                
-                // Handle incoming tracks
-                pc.ontrack = (event) => {
-                    console.log('[WebRTC] Received track:', event.track.kind);
-                    const video = document.getElementById('webrtcVideo');
-                    video.srcObject = event.streams[0];
-                    video.style.display = 'block';
-                    document.getElementById('videoFeed').style.display = 'none';
-                    document.getElementById('noVideo').style.display = 'none';
-                    
-                    webrtcConnected = true;
-                    updateMode('webrtc');
-                    updateVideoStatus(true, 'WebRTC');
-                    
-                    // Track video FPS using requestVideoFrameCallback if available
-                    if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
-                        let lastTime = performance.now();
-                        let frameCount = 0;
-                        
-                        function countFrame(now, metadata) {
-                            frameCount++;
-                            if (now - lastTime >= 1000) {
-                                videoFps = frameCount;
-                                document.getElementById('fps').textContent = videoFps;
-                                frameCount = 0;
-                                lastTime = now;
-                            }
-                            video.requestVideoFrameCallback(countFrame);
-                        }
-                        video.requestVideoFrameCallback(countFrame);
-                    }
-                };
-                
-                pc.oniceconnectionstatechange = () => {
-                    console.log('[WebRTC] ICE state:', pc.iceConnectionState);
-                    if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
-                        webrtcConnected = false;
-                        updateVideoStatus(false);
-                        setTimeout(connectWebRTC, WEBRTC_RECONNECT_DELAY);
-                    }
-                };
-                
-                // Add transceiver for receiving video
-                pc.addTransceiver('video', { direction: 'recvonly' });
-                pc.addTransceiver('audio', { direction: 'recvonly' });
-                
-                // Create offer
-                const offer = await pc.createOffer();
-                await pc.setLocalDescription(offer);
-                
-                // Wait for ICE gathering
-                await new Promise((resolve) => {
-                    if (pc.iceGatheringState === 'complete') {
-                        resolve();
-                    } else {
-                        pc.onicegatheringstatechange = () => {
-                            if (pc.iceGatheringState === 'complete') resolve();
-                        };
-                        // Timeout fallback
-                        setTimeout(resolve, 2000);
-                    }
-                });
-                
-                // Send offer to WHEP endpoint
-                const response = await fetch(WEBRTC_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/sdp' },
-                    body: pc.localDescription.sdp
-                });
-                
-                if (!response.ok) {
-                    throw new Error(`WHEP request failed: ${response.status}`);
-                }
-                
-                // Set remote description from answer
-                const answerSdp = await response.text();
-                await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
-                
-                console.log('[WebRTC] Connection established');
-                
-            } catch (error) {
-                console.error('[WebRTC] Connection failed:', error);
-                webrtcConnected = false;
-                updateMode('fallback');
-                
-                // Fall back to WebSocket JPEG streaming
-                console.log('[WebRTC] Falling back to WebSocket JPEG streaming');
-                setTimeout(connectWebRTC, WEBRTC_RECONNECT_DELAY);
-            }
-        }
-
-        // ==================== WebSocket for AI Results ====================
+        // ==================== WebSocket Implementation ====================
         
         function connectWebSocket() {
             if (ws && ws.readyState === WebSocket.OPEN) return;
@@ -440,18 +324,16 @@
             ws.binaryType = 'arraybuffer';
             
             ws.onopen = () => {
-                console.log('[WS] Connected for AI results');
+                console.log('[WS] Connected');
                 wsConnected = true;
+                updateVideoStatus(true);
                 document.getElementById('aiStatus').textContent = 'Online';
                 document.getElementById('aiStatus').style.color = '#10b981';
             };
             
             ws.onmessage = (event) => {
                 if (event.data instanceof ArrayBuffer) {
-                    // Binary frame - only use if WebRTC is not connected
-                    if (!webrtcConnected) {
-                        handleBinaryFrame(event.data);
-                    }
+                    handleBinaryFrame(event.data);
                 } else {
                     handleJsonMessage(JSON.parse(event.data));
                 }
@@ -460,6 +342,7 @@
             ws.onclose = () => {
                 console.log('[WS] Disconnected');
                 wsConnected = false;
+                updateVideoStatus(false);
                 setTimeout(connectWebSocket, WS_RECONNECT_DELAY);
             };
             
@@ -469,15 +352,12 @@
         }
         
         function handleBinaryFrame(data) {
-            // Fallback: display JPEG frame from WebSocket
-            if (webrtcConnected) return; // Prefer WebRTC
-            
+            // Binary frame: 8-byte header + JPEG data
             const view = new DataView(data);
             const jpegData = data.slice(8);
             const blob = new Blob([jpegData], { type: 'image/jpeg' });
             
             const img = document.getElementById('videoFeed');
-            const video = document.getElementById('webrtcVideo');
             
             if (img.src.startsWith('blob:')) {
                 URL.revokeObjectURL(img.src);
@@ -485,13 +365,21 @@
             
             img.src = URL.createObjectURL(blob);
             img.style.display = 'block';
-            video.style.display = 'none';
             document.getElementById('noVideo').style.display = 'none';
             
             img.onload = () => drawBoundingBoxes();
             
-            updateMode('websocket');
-            updateVideoStatus(true, 'WebSocket');
+            // Update FPS counter
+            frameCount++;
+            fpsFrameCount++;
+            document.getElementById('frameCount').textContent = frameCount;
+            
+            const now = Date.now();
+            if (now - lastFpsTime >= 1000) {
+                document.getElementById('fps').textContent = fpsFrameCount;
+                fpsFrameCount = 0;
+                lastFpsTime = now;
+            }
         }
         
         function handleJsonMessage(data) {
@@ -567,23 +455,11 @@
 
         // ==================== UI Updates ====================
         
-        function updateMode(mode) {
-            currentMode = mode;
-            const modeText = {
-                'connecting': 'Connecting...',
-                'webrtc-connecting': 'WebRTC...',
-                'webrtc': 'WebRTC ⚡',
-                'websocket': 'WS Fallback',
-                'fallback': 'Reconnecting...'
-            };
-            document.getElementById('frameCount').textContent = modeText[mode] || mode;
-        }
-        
-        function updateVideoStatus(online, type = '') {
+        function updateVideoStatus(online) {
             document.getElementById('videoStatus').className = 
                 'status-indicator ' + (online ? 'status-online' : 'status-offline');
             document.getElementById('streamStatus').textContent = 
-                online ? `Active (${type})` : 'Disconnected';
+                online ? 'Active (WebSocket)' : 'Disconnected';
             document.getElementById('streamStatus').style.color = 
                 online ? '#10b981' : '#ef4444';
         }
@@ -643,15 +519,9 @@
             requestAnimationFrame(drawBoundingBoxes);
         });
         
-        // Start connections
+        // Start WebSocket connection
         console.log('[Init] Dashboard starting...');
-        console.log('[Init] WebRTC URL:', WEBRTC_URL);
         console.log('[Init] WebSocket URL:', WS_URL);
-        
-        // Connect WebRTC for video (primary)
-        connectWebRTC();
-        
-        // Connect WebSocket for AI results (always needed)
         connectWebSocket();
         
         // Sensor polling
