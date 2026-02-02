@@ -280,6 +280,10 @@
         let useWebSocket = true; // Prefer WebSocket, fallback to polling
         let pollingIntervals = []; // Store polling interval IDs for cleanup
         let lastInferenceMs = 0;
+        
+        // FPS calculation (smoothed average over 1 second window)
+        let fpsFrameTimestamps = [];
+        const FPS_WINDOW_MS = 1000; // Calculate FPS over last 1 second
 
         function drawBoundingBoxes() {
             const canvas = document.getElementById('bboxCanvas');
@@ -396,10 +400,14 @@
             currentVideoFrameId = frameId;
             frameCount++;
             
-            // Update FPS
+            // Calculate smoothed FPS (frames received in last 1 second)
             const now = Date.now();
-            const timeDiff = (now - lastFrameTime) / 1000;
-            const fps = timeDiff > 0 ? (1 / timeDiff).toFixed(1) : 0;
+            fpsFrameTimestamps.push(now);
+            // Remove timestamps older than FPS_WINDOW_MS
+            while (fpsFrameTimestamps.length > 0 && fpsFrameTimestamps[0] < now - FPS_WINDOW_MS) {
+                fpsFrameTimestamps.shift();
+            }
+            const fps = fpsFrameTimestamps.length; // Frames in last 1 second = FPS
             lastFrameTime = now;
             
             document.getElementById('fps').textContent = fps;
