@@ -7,7 +7,7 @@ kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
 docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
 
-#
+# 1
 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/gateway:latest -f Dockerfile .
 docker push registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
