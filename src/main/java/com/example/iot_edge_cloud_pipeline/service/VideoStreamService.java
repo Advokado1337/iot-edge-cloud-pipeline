@@ -45,7 +45,7 @@ public class VideoStreamService {
     private long reconnectAttempts = 0;
     private long framesSkipped = 0;
 
-    private static final int MAX_RECONNECT_ATTEMPTS = 5;
+    private static final int MAX_RECONNECT_ATTEMPTS = 20;
     private static final long RECONNECT_DELAY_MS = 2000;
 
     public VideoStreamService(
