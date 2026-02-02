@@ -1,21 +1,32 @@
-# MediaMTX configuration for HLS support
+# MediaMTX configuration for low-latency streaming
+# Phase 2: WebRTC enabled for browser playback
 
-# Disable unused protocols to reduce open files
+# Disable unused protocols
 rtmp: no
-webrtc: no
 srt: no
 
-# RTSP (force TCP only to reduce UDP sockets)
+# RTSP (for camera ingest and gateway AI processing)
+rtsp: yes
 rtspAddress: :8554
-rtspTransport: tcp
+protocols: [tcp]
 
-# Enable HLS
+# Enable WebRTC for low-latency browser playback
+webrtc: yes
+webrtcAddress: :8889
+
+# ICE configuration for WebRTC
+# For local/same-network: use host candidates
+# For NAT/WAN: would need STUN/TURN servers
+webrtcICEServers2: []
+webrtcAllowOrigin: "*"
+
+# HLS (keep as fallback for incompatible browsers)
 hls: yes
 hlsAddress: :8888
 hlsVariant: lowLatency
-hlsSegmentCount: 7
-hlsSegmentDuration: 1s
-hlsPartDuration: 200ms
+hlsSegmentCount: 3
+hlsSegmentDuration: 500ms
+hlsPartDuration: 100ms
 hlsMuxerCloseAfter: 60s
 hlsAllowOrigin: "*"
 
