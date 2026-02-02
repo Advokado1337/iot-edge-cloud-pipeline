@@ -6,7 +6,7 @@ kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx 
 
 kubectl apply -f k8s/
 
-# rebuild and push
+# rebuild and push t
 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
 docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
