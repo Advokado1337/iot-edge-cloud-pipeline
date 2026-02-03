@@ -1,0 +1,20 @@
+# Video + AI Service Dependencies
+# ================================
+
+# Web server with WebSocket support
+aiohttp>=3.9.0
+
+# AI/ML
+ultralytics>=8.0.0
+numpy<2.0.0
+
+# Image processing
+opencv-python-headless>=4.8.0
+Pillow>=10.2.0
+
+# GStreamer Python bindings (optional - for hardware decode)
+# Install via: apt-get install python3-gi gstreamer1.0-plugins-bad gstreamer1.0-plugins-good
+# PyGObject>=3.42.0  # Uncomment if installing via pip
+
+# CUDA support (automatically handled by ultralytics)
+# torch  # Installed by ultralytics

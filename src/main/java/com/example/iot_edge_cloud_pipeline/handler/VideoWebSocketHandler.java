@@ -9,6 +9,7 @@ import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -32,6 +33,10 @@ public class VideoWebSocketHandler extends AbstractWebSocketHandler {
     // Thread-safe set of active WebSocket sessions
     private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
 
+    // Per-session locks to prevent concurrent writes (WebSocket sessions are NOT
+    // thread-safe)
+    private final Map<String, Object> sessionLocks = new ConcurrentHashMap<>();
+
     // Metrics
     private final AtomicLong totalFramesBroadcast = new AtomicLong(0);
     private final AtomicLong totalAiResultsBroadcast = new AtomicLong(0);
@@ -40,6 +45,7 @@ public class VideoWebSocketHandler extends AbstractWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
         sessions.add(session);
+        sessionLocks.put(session.getId(), new Object());
         System.out.println("[WS] Client connected: " + session.getId() +
                 " (total clients: " + sessions.size() + ")");
 
@@ -53,6 +59,7 @@ public class VideoWebSocketHandler extends AbstractWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) throws Exception {
         sessions.remove(session);
+        sessionLocks.remove(session.getId());
         System.out.println("[WS] Client disconnected: " + session.getId() +
                 " (reason: " + status.getReason() + ", total clients: " + sessions.size() + ")");
     }
@@ -100,12 +107,20 @@ public class VideoWebSocketHandler extends AbstractWebSocketHandler {
         int successCount = 0;
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
+                Object lock = sessionLocks.get(session.getId());
+                if (lock == null)
+                    continue;
+
                 try {
-                    session.sendMessage(message);
-                    successCount++;
+                    synchronized (lock) {
+                        if (session.isOpen()) {
+                            session.sendMessage(message);
+                            successCount++;
+                        }
+                    }
                 } catch (IOException e) {
                     broadcastErrors.incrementAndGet();
-                    System.err.println("[WS] Failed to send frame to " + session.getId() + ": " + e.getMessage());
+                    // Don't log every error to reduce spam
                 }
             }
         }
@@ -136,12 +151,20 @@ public class VideoWebSocketHandler extends AbstractWebSocketHandler {
         int successCount = 0;
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
+                Object lock = sessionLocks.get(session.getId());
+                if (lock == null)
+                    continue;
+
                 try {
-                    session.sendMessage(textMessage);
-                    successCount++;
+                    synchronized (lock) {
+                        if (session.isOpen()) {
+                            session.sendMessage(textMessage);
+                            successCount++;
+                        }
+                    }
                 } catch (IOException e) {
                     broadcastErrors.incrementAndGet();
-                    System.err.println("[WS] Failed to send AI result to " + session.getId() + ": " + e.getMessage());
+                    // Don't log every error to reduce spam
                 }
             }
         }
@@ -173,8 +196,16 @@ public class VideoWebSocketHandler extends AbstractWebSocketHandler {
 
         for (WebSocketSession session : sessions) {
             if (session.isOpen()) {
+                Object lock = sessionLocks.get(session.getId());
+                if (lock == null)
+                    continue;
+
                 try {
-                    session.sendMessage(textMessage);
+                    synchronized (lock) {
+                        if (session.isOpen()) {
+                            session.sendMessage(textMessage);
+                        }
+                    }
                 } catch (IOException e) {
                     // Metrics broadcast failure is not critical
                 }

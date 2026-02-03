@@ -1,0 +1,498 @@
+"""
+Consolidated Video + AI Service
+================================
+Combines RTSP video ingestion and AI inference in a single service
+to eliminate HTTP overhead and double JPEG encoding.
+
+Uses GStreamer for proper video pipeline with leaky queues (latest frame only).
+"""
+
+import asyncio
+import json
+import struct
+import time
+import threading
+import logging
+from datetime import datetime
+from typing import Dict, Set, Optional
+import os
+
+import cv2
+import numpy as np
+from ultralytics import YOLO
+
+# Try to import GStreamer, fall back to OpenCV if not available
+try:
+    import gi
+    gi.require_version('Gst', '1.0')
+    gi.require_version('GstApp', '1.0')
+    from gi.repository import Gst, GstApp, GLib
+    GST_AVAILABLE = True
+except ImportError:
+    GST_AVAILABLE = False
+    print("[WARN] GStreamer not available, falling back to OpenCV VideoCapture")
+
+from aiohttp import web, WSMsgType
+
+# Configuration from environment
+RTSP_URL = os.environ.get('RTSP_URL', 'rtsp://iot-mediamtx:8554/drone')
+MODEL_PATH = os.environ.get('MODEL_PATH', 'yolov5nu.pt')
+TARGET_FPS = int(os.environ.get('TARGET_FPS', '15'))
+FRAME_WIDTH = int(os.environ.get('FRAME_WIDTH', '640'))
+FRAME_HEIGHT = int(os.environ.get('FRAME_HEIGHT', '360'))
+JPEG_QUALITY = int(os.environ.get('JPEG_QUALITY', '80'))
+WS_PORT = int(os.environ.get('WS_PORT', '8080'))
+LOG_INTERVAL = int(os.environ.get('LOG_INTERVAL', '5'))  # Log every N seconds
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='[%(asctime)s] %(levelname)s: %(message)s',
+    datefmt='%H:%M:%S'
+)
+logger = logging.getLogger(__name__)
+
+
+class VideoAIService:
+    """
+    Combined Video + AI service with proper GStreamer pipeline.
+    
+    Key features:
+    - Leaky queue: Always processes latest frame, drops old ones
+    - Single JPEG encode: Only for WebSocket output
+    - Direct inference: No HTTP/REST overhead
+    """
+    
+    def __init__(self):
+        self.clients: Set[web.WebSocketResponse] = set()
+        self.running = False
+        self.frame_count = 0
+        self.last_log_time = time.time()
+        self.last_frame_time = 0
+        self.fps = 0.0
+        self.frame_times = []
+        
+        # Latest frame storage (thread-safe via GIL for simple assignment)
+        self.latest_frame: Optional[np.ndarray] = None
+        self.frame_lock = threading.Lock()
+        
+        # AI Model
+        logger.info(f"Loading YOLO model: {MODEL_PATH}")
+        self.model = YOLO(MODEL_PATH)
+        
+        # Try to use GPU if available
+        try:
+            self.model.to('cuda')
+            logger.info("YOLO model loaded on GPU (CUDA)")
+        except Exception as e:
+            logger.warning(f"GPU not available, using CPU: {e}")
+        
+        # Video capture (initialized later)
+        self.cap = None
+        self.gst_pipeline = None
+        
+    def _build_gstreamer_pipeline(self) -> str:
+        """
+        Build GStreamer pipeline string with leaky queue.
+        
+        Key elements:
+        - rtspsrc: RTSP source with low latency
+        - queue with leaky=downstream: Drops old frames, keeps latest
+        - videoconvert: Format conversion
+        - appsink: Delivers frames to Python
+        """
+        # Try hardware decode first, fall back to software
+        # nvdec for NVIDIA, vaapi for Intel, avdec for software
+        decode_element = "avdec_h264"  # Software decode (most compatible)
+        
+        # Check for NVIDIA hardware decode
+        if os.path.exists('/dev/nvidia0'):
+            decode_element = "nvh264dec"  # NVIDIA hardware decode
+            logger.info("Using NVIDIA hardware decode (nvh264dec)")
+        
+        pipeline = f'''
+            rtspsrc location={RTSP_URL} latency=0 buffer-mode=auto !
+            rtph264depay !
+            h264parse !
+            {decode_element} !
+            videoconvert !
+            videoscale !
+            video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} !
+            queue max-size-buffers=1 leaky=downstream !
+            appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false
+        '''
+        return pipeline
+    
+    def _start_gstreamer(self) -> bool:
+        """Initialize GStreamer pipeline."""
+        if not GST_AVAILABLE:
+            return False
+            
+        try:
+            Gst.init(None)
+            pipeline_str = self._build_gstreamer_pipeline()
+            logger.info(f"Starting GStreamer pipeline")
+            
+            self.gst_pipeline = Gst.parse_launch(pipeline_str)
+            
+            # Get appsink and configure
+            appsink = self.gst_pipeline.get_by_name('sink')
+            appsink.set_property('emit-signals', True)
+            appsink.connect('new-sample', self._on_gst_sample)
+            
+            # Start pipeline
+            self.gst_pipeline.set_state(Gst.State.PLAYING)
+            
+            # Wait for pipeline to start
+            bus = self.gst_pipeline.get_bus()
+            msg = bus.timed_pop_filtered(
+                5 * Gst.SECOND,
+                Gst.MessageType.STATE_CHANGED | Gst.MessageType.ERROR
+            )
+            
+            if msg and msg.type == Gst.MessageType.ERROR:
+                err, debug = msg.parse_error()
+                logger.error(f"GStreamer error: {err.message}")
+                return False
+                
+            logger.info("GStreamer pipeline started successfully")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to start GStreamer: {e}")
+            return False
+    
+    def _on_gst_sample(self, appsink) -> Gst.FlowReturn:
+        """GStreamer callback for new frame."""
+        sample = appsink.emit('pull-sample')
+        if sample is None:
+            return Gst.FlowReturn.OK
+            
+        buffer = sample.get_buffer()
+        caps = sample.get_caps()
+        
+        # Extract frame dimensions
+        struct = caps.get_structure(0)
+        width = struct.get_value('width')
+        height = struct.get_value('height')
+        
+        # Map buffer to numpy array
+        success, map_info = buffer.map(Gst.MapFlags.READ)
+        if success:
+            frame = np.ndarray(
+                (height, width, 3),
+                buffer=map_info.data,
+                dtype=np.uint8
+            ).copy()  # Copy to release buffer
+            buffer.unmap(map_info)
+            
+            with self.frame_lock:
+                self.latest_frame = frame
+                
+        return Gst.FlowReturn.OK
+    
+    def _start_opencv(self) -> bool:
+        """Fallback to OpenCV VideoCapture if GStreamer not available."""
+        try:
+            logger.info(f"Starting OpenCV capture: {RTSP_URL}")
+            
+            # OpenCV with FFmpeg backend
+            self.cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+            
+            # Configure for low latency
+            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            
+            if not self.cap.isOpened():
+                logger.error("Failed to open RTSP stream with OpenCV")
+                return False
+                
+            logger.info("OpenCV capture started successfully")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to start OpenCV: {e}")
+            return False
+    
+    def _opencv_capture_loop(self):
+        """Background thread for OpenCV capture (fallback mode)."""
+        frame_interval = 1.0 / TARGET_FPS
+        
+        while self.running:
+            start = time.time()
+            
+            ret, frame = self.cap.read()
+            if ret:
+                # Resize if needed
+                if frame.shape[1] != FRAME_WIDTH or frame.shape[0] != FRAME_HEIGHT:
+                    frame = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
+                
+                with self.frame_lock:
+                    self.latest_frame = frame
+            else:
+                # Try to reconnect
+                logger.warning("Lost RTSP connection, reconnecting...")
+                self.cap.release()
+                time.sleep(1)
+                self.cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+                self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            
+            # Rate limiting
+            elapsed = time.time() - start
+            if elapsed < frame_interval:
+                time.sleep(frame_interval - elapsed)
+    
+    async def process_frames(self):
+        """Main processing loop - runs inference and broadcasts results."""
+        frame_interval = 1.0 / TARGET_FPS
+        
+        while self.running:
+            loop_start = time.time()
+            
+            # Get latest frame
+            with self.frame_lock:
+                frame = self.latest_frame
+                self.latest_frame = None  # Clear to detect stale frames
+            
+            if frame is None:
+                await asyncio.sleep(0.01)
+                continue
+            
+            # Run AI inference directly (no HTTP!)
+            inference_start = time.time()
+            results = self.model(frame, verbose=False)
+            inference_ms = (time.time() - inference_start) * 1000
+            
+            # Extract detections
+            detections = []
+            detected_labels = []
+            
+            for result in results:
+                boxes = result.boxes
+                for box in boxes:
+                    cls_id = int(box.cls[0])
+                    conf = float(box.conf[0])
+                    xyxy = box.xyxy[0].tolist()
+                    label_name = result.names[cls_id]
+                    
+                    detections.append({
+                        "label": label_name,
+                        "confidence": round(conf, 3),
+                        "bbox": [round(b, 1) for b in xyxy]
+                    })
+                    detected_labels.append(label_name)
+            
+            # Encode JPEG (only once, for WebSocket output)
+            encode_start = time.time()
+            _, jpeg_buffer = cv2.imencode(
+                '.jpg', 
+                frame, 
+                [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
+            )
+            jpeg_bytes = jpeg_buffer.tobytes()
+            encode_ms = (time.time() - encode_start) * 1000
+            
+            # Build AI result JSON
+            ai_result = {
+                "type": "ai_result",
+                "inferenceMs": round(inference_ms, 1),
+                "aiResult": {
+                    "detection": {
+                        "objects_detected": list(set(detected_labels)),
+                        "count": len(detections),
+                        "detections": detections
+                    }
+                },
+                "timestamp": datetime.now().isoformat()
+            }
+            
+            # Broadcast to all WebSocket clients
+            await self._broadcast(jpeg_bytes, ai_result)
+            
+            # Update metrics
+            self.frame_count += 1
+            now = time.time()
+            self.frame_times.append(now)
+            
+            # Keep only last second of frame times for FPS calculation
+            self.frame_times = [t for t in self.frame_times if now - t < 1.0]
+            self.fps = len(self.frame_times)
+            
+            # Periodic logging
+            if now - self.last_log_time >= LOG_INTERVAL:
+                total_ms = (now - loop_start) * 1000
+                logger.info(
+                    f"FPS: {self.fps:.1f} | "
+                    f"Inference: {inference_ms:.1f}ms | "
+                    f"Encode: {encode_ms:.1f}ms | "
+                    f"Total: {total_ms:.1f}ms | "
+                    f"Clients: {len(self.clients)} | "
+                    f"Detections: {detected_labels}"
+                )
+                self.last_log_time = now
+            
+            # Rate limiting
+            elapsed = time.time() - loop_start
+            if elapsed < frame_interval:
+                await asyncio.sleep(frame_interval - elapsed)
+    
+    async def _broadcast(self, jpeg_bytes: bytes, ai_result: dict):
+        """Send frame and AI results to all connected WebSocket clients."""
+        if not self.clients:
+            return
+        
+        # Build binary frame with 8-byte header (matches existing dashboard format)
+        timestamp_bytes = struct.pack('>Q', int(time.time() * 1000))
+        frame_message = timestamp_bytes + jpeg_bytes
+        
+        # Send to all clients
+        disconnected = set()
+        
+        for client in self.clients:
+            try:
+                # Send binary frame
+                await client.send_bytes(frame_message)
+                # Send JSON AI result
+                await client.send_str(json.dumps(ai_result))
+            except Exception as e:
+                logger.warning(f"Client disconnected: {e}")
+                disconnected.add(client)
+        
+        # Remove disconnected clients
+        self.clients -= disconnected
+    
+    async def websocket_handler(self, request: web.Request) -> web.WebSocketResponse:
+        """Handle WebSocket connections from dashboard."""
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        
+        client_ip = request.remote
+        logger.info(f"WebSocket client connected: {client_ip}")
+        
+        # Send connection confirmation
+        await ws.send_str(json.dumps({
+            "type": "connected",
+            "sessionId": f"video-ai-{int(time.time())}",
+            "message": "Connected to Video+AI Service"
+        }))
+        
+        self.clients.add(ws)
+        
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    # Handle any client messages if needed
+                    pass
+                elif msg.type == WSMsgType.ERROR:
+                    logger.error(f"WebSocket error: {ws.exception()}")
+        finally:
+            self.clients.discard(ws)
+            logger.info(f"WebSocket client disconnected: {client_ip}")
+        
+        return ws
+    
+    async def health_handler(self, request: web.Request) -> web.Response:
+        """Health check endpoint."""
+        return web.json_response({
+            "status": "healthy",
+            "service": "video-ai-service",
+            "fps": round(self.fps, 1),
+            "clients": len(self.clients),
+            "frames_processed": self.frame_count
+        })
+    
+    async def metrics_handler(self, request: web.Request) -> web.Response:
+        """Metrics endpoint for monitoring."""
+        return web.json_response({
+            "fps": round(self.fps, 1),
+            "clients": len(self.clients),
+            "frames_processed": self.frame_count,
+            "uptime_seconds": int(time.time() - self.start_time),
+            "model": MODEL_PATH,
+            "rtsp_url": RTSP_URL
+        })
+    
+    async def start(self):
+        """Start the service."""
+        self.running = True
+        self.start_time = time.time()
+        
+        # Try GStreamer first, fall back to OpenCV
+        if GST_AVAILABLE:
+            if not self._start_gstreamer():
+                logger.warning("GStreamer failed, falling back to OpenCV")
+                if not self._start_opencv():
+                    raise RuntimeError("Failed to start video capture")
+                # Start OpenCV capture thread
+                capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
+                capture_thread.start()
+        else:
+            if not self._start_opencv():
+                raise RuntimeError("Failed to start video capture")
+            # Start OpenCV capture thread
+            capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
+            capture_thread.start()
+        
+        # Wait for first frame
+        logger.info("Waiting for first frame...")
+        for _ in range(50):  # 5 second timeout
+            with self.frame_lock:
+                if self.latest_frame is not None:
+                    break
+            await asyncio.sleep(0.1)
+        
+        if self.latest_frame is None:
+            logger.warning("No frames received yet, but continuing...")
+        else:
+            logger.info("First frame received, starting processing")
+        
+        # Start frame processing
+        asyncio.create_task(self.process_frames())
+    
+    def stop(self):
+        """Stop the service."""
+        self.running = False
+        
+        if self.gst_pipeline:
+            self.gst_pipeline.set_state(Gst.State.NULL)
+        
+        if self.cap:
+            self.cap.release()
+
+
+async def main():
+    """Main entry point."""
+    service = VideoAIService()
+    
+    # Create web application
+    app = web.Application()
+    app.router.add_get('/ws/video', service.websocket_handler)
+    app.router.add_get('/health', service.health_handler)
+    app.router.add_get('/metrics', service.metrics_handler)
+    
+    # Start video+AI processing
+    await service.start()
+    
+    # Start web server
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, '0.0.0.0', WS_PORT)
+    
+    logger.info(f"Video+AI Service started on port {WS_PORT}")
+    logger.info(f"WebSocket endpoint: ws://0.0.0.0:{WS_PORT}/ws/video")
+    logger.info(f"Health endpoint: http://0.0.0.0:{WS_PORT}/health")
+    
+    await site.start()
+    
+    # Keep running
+    try:
+        while True:
+            await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        service.stop()
+        await runner.cleanup()
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

@@ -92,12 +92,8 @@ public class AiInferenceService {
             long totalTime = System.currentTimeMillis() - startTime;
 
             String result = response.getBody();
-            System.out.println(String.format(
-                    "[TIMING] AI call: prep=%.0fms, upload+inference=%dms, total=%dms, size=%dKB",
-                    (uploadStart - startTime) / 1.0,
-                    uploadTime,
-                    totalTime,
-                    imageData.length / 1024));
+            // Timing logs disabled to reduce CPU overhead from excessive stdout
+            // Aggregate performance stats are logged every 5 seconds in VideoStreamService
 
             return result;
 

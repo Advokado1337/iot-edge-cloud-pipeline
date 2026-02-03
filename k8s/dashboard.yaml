@@ -31,6 +31,8 @@ spec:
           env:
             - name: GATEWAY_HOST
               value: iot-gateway
+            - name: VIDEO_AI_HOST
+              value: iot-video-ai-service
 ---
 apiVersion: v1
 kind: Service

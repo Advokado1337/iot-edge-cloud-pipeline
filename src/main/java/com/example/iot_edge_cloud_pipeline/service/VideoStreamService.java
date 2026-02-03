@@ -43,7 +43,8 @@ public class VideoStreamService {
     private final AtomicReference<Long> latestAiFrameId = new AtomicReference<>(0L);
     private long frameCount = 0;
     private long reconnectAttempts = 0;
-    private long framesSkipped = 0;
+    private long framesSkippedTotal = 0;
+    private long framesSkippedInPeriod = 0;
 
     private static final int MAX_RECONNECT_ATTEMPTS = 20;
     private static final long RECONNECT_DELAY_MS = 2000;
@@ -109,30 +110,24 @@ public class VideoStreamService {
                 grabber.setOption("flags", "low_delay"); // Low delay mode
                 grabber.setOption("probesize", "32"); // Minimize probe size
                 grabber.setOption("analyzeduration", "0"); // Skip analysis
+
+                // Drop frames at FFmpeg level - only decode at target FPS
+                // This saves CPU by not decoding frames we'd skip anyway
+                grabber.setFrameRate(frameRate);
+
                 // Suppress FFmpeg warnings (only show errors)
                 org.bytedeco.ffmpeg.global.avutil.av_log_set_level(org.bytedeco.ffmpeg.global.avutil.AV_LOG_ERROR);
                 grabber.start();
 
-                // Get actual stream FPS and calculate skip interval
-                double sourceFps = grabber.getFrameRate();
-                if (sourceFps <= 0) {
-                    sourceFps = 30.0; // fallback
-                    System.out.println("[VIDEO] Warning: Could not detect stream FPS, assuming 30fps");
-                }
-
-                // Calculate how many frames to skip based on desired frame rate
-                int skipFrames = Math.max(1, (int) Math.round(sourceFps / frameRate));
-
+                // With setVideoFrameRate, FFmpeg outputs at target rate - no need to skip
                 System.out.println("[VIDEO] Connected to RTSP stream");
                 System.out.println("[VIDEO] Video: " + grabber.getImageWidth() + "x" + grabber.getImageHeight() +
-                        " @ " + sourceFps + " fps");
-                System.out.println("[VIDEO] Processing every " + skipFrames + " frame(s) (~" + frameRate + " fps)");
+                        " @ target " + frameRate + " fps (FFmpeg decimation)");
 
                 // Reset reconnect counter on successful connection
                 reconnectAttempts = 0;
 
                 Frame frame;
-                int frameCounter = 0;
                 long lastLogTime = System.currentTimeMillis();
                 long totalGrabTime = 0;
                 long totalEncodeTime = 0;
@@ -149,39 +144,37 @@ public class VideoStreamService {
                         throw new RuntimeException("Frame grab failed");
                     }
 
-                    frameCounter++;
+                    // Process every frame - FFmpeg already decimated to target FPS
+                    BufferedImage image = converter.convert(frame);
+                    if (image != null) {
+                        frameCount++;
+                        long encodeStart = System.nanoTime();
+                        processFrame(image);
+                        long encodeTime = (System.nanoTime() - encodeStart) / 1_000_000; // ms
+                        totalEncodeTime += encodeTime;
+                        processedInPeriod++;
 
-                    // Process every Nth frame based on calculated skip interval
-                    if (frameCounter % skipFrames == 0) {
-                        BufferedImage image = converter.convert(frame);
-                        if (image != null) {
-                            frameCount++; // Increment BEFORE processing so logs show correct count
-                            long encodeStart = System.nanoTime();
-                            processFrame(image);
-                            long encodeTime = (System.nanoTime() - encodeStart) / 1_000_000; // ms
-                            totalEncodeTime += encodeTime;
-                            processedInPeriod++;
+                        // Log performance stats every 5 seconds
+                        long now = System.currentTimeMillis();
+                        if (now - lastLogTime >= 5000) {
+                            double avgGrab = totalGrabTime / (double) processedInPeriod;
+                            double avgEncode = totalEncodeTime / (double) processedInPeriod;
+                            double fps = processedInPeriod / 5.0;
 
-                            // Log performance stats every 5 seconds
-                            long now = System.currentTimeMillis();
-                            if (now - lastLogTime >= 5000) {
-                                double avgGrab = totalGrabTime / (double) processedInPeriod;
-                                double avgEncode = totalEncodeTime / (double) processedInPeriod;
-                                double fps = processedInPeriod / 5.0;
+                            System.out.println(String.format(
+                                    "[PERF] Last 5s: Avg grab=%.1fms, Avg encode=%.1fms, FPS=%.1f, Processed=%d, Skipped=%d (total=%d), WS clients=%d",
+                                    avgGrab, avgEncode, fps, processedInPeriod, framesSkippedInPeriod,
+                                    framesSkippedTotal,
+                                    webSocketHandler.getConnectedClientCount()));
 
-                                System.out.println(String.format(
-                                        "[PERF] Last 5s: Avg grab=%.1fms, Avg encode=%.1fms, Processed=%d, Skipped=%d, WS clients=%d",
-                                        avgGrab, avgEncode, processedInPeriod, framesSkipped,
-                                        webSocketHandler.getConnectedClientCount()));
+                            // Broadcast metrics to WebSocket clients
+                            webSocketHandler.broadcastMetrics(fps, avgGrab, avgEncode, framesSkippedInPeriod);
 
-                                // Broadcast metrics to WebSocket clients
-                                webSocketHandler.broadcastMetrics(fps, avgGrab, avgEncode, framesSkipped);
-
-                                lastLogTime = now;
-                                totalGrabTime = 0;
-                                totalEncodeTime = 0;
-                                processedInPeriod = 0;
-                            }
+                            lastLogTime = now;
+                            totalGrabTime = 0;
+                            totalEncodeTime = 0;
+                            processedInPeriod = 0;
+                            framesSkippedInPeriod = 0; // Reset per-period counter
                         }
                     }
                 }
@@ -285,8 +278,11 @@ public class VideoStreamService {
                         // Broadcast AI result via WebSocket (immediate push)
                         webSocketHandler.broadcastAiResult(aiResult, currentFrameNum, inferenceTime);
 
-                        System.out.println("[AI] Inference complete for frame #" + currentFrameNum +
-                                " (" + inferenceTime + "ms)");
+                        // Log only every 100 frames to reduce CPU overhead
+                        if (currentFrameNum % 100 == 0) {
+                            System.out.println("[AI] Inference complete for frame #" + currentFrameNum +
+                                    " (" + inferenceTime + "ms)");
+                        }
                     } catch (Exception e) {
                         System.err
                                 .println("[AI] Inference error for frame #" + currentFrameNum + ": " + e.getMessage());
@@ -295,13 +291,16 @@ public class VideoStreamService {
                     }
                 });
             } else {
-                framesSkipped++;
-                if (framesSkipped % 10 == 0) {
-                    System.out.println("[AI] Skipped " + framesSkipped + " frames (AI queue full)");
+                framesSkippedTotal++;
+                framesSkippedInPeriod++;
+                // Log only every 50 skipped frames to reduce spam
+                if (framesSkippedTotal % 50 == 0) {
+                    System.out.println("[AI] Skipped " + framesSkippedTotal + " frames total (AI queue full)");
                 }
             }
 
-            System.out.println("[VIDEO] Captured frame #" + frameCount + " (" + imageBytes.length + " bytes)");
+            // System.out.println("[VIDEO] Captured frame #" + frameCount + " (" +
+            // imageBytes.length + " bytes)");
 
         } catch (Exception e) {
             System.err.println("[VIDEO] Frame processing error: " + e.getMessage());
