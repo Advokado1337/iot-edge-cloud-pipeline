@@ -44,6 +44,7 @@ JPEG_QUALITY = int(os.environ.get('JPEG_QUALITY', '80'))
 WS_PORT = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL = int(os.environ.get('LOG_INTERVAL', '5'))  # Log every N seconds
 FORCE_OPENCV = os.environ.get('FORCE_OPENCV', '').strip().lower() in ('1', 'true', 'yes')
+GST_PIPELINE_OVERRIDE = os.environ.get('GST_PIPELINE', '').strip()
 
 # Configure logging
 logging.basicConfig(
@@ -106,19 +107,23 @@ class VideoAIService:
         - videoconvert: Format conversion
         - appsink: Delivers frames to Python
         """
+        # Allow full pipeline override for debugging
+        if GST_PIPELINE_OVERRIDE:
+            logger.info("Using GST_PIPELINE override")
+            return GST_PIPELINE_OVERRIDE
+
         # Choose the best available H264 decoder from GStreamer
         decode_element = self._select_gst_decoder()
-        
+
+        # Minimal pipeline to reduce crash risk; resize happens in Python
         pipeline = f'''
             rtspsrc location={RTSP_URL} latency=0 buffer-mode=auto protocols=tcp !
             rtph264depay !
             h264parse !
             {decode_element} !
             videoconvert !
-            videoscale !
-            video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} !
-            queue max-size-buffers=1 leaky=downstream !
-            appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false
+            video/x-raw,format=BGR !
+            appsink name=sink
         '''
         return pipeline
 
@@ -246,6 +251,10 @@ class VideoAIService:
                         dtype=np.uint8
                     ).copy()
                     buffer.unmap(map_info)
+
+                    # Resize in Python to keep pipeline minimal/stable
+                    if frame.shape[1] != FRAME_WIDTH or frame.shape[0] != FRAME_HEIGHT:
+                        frame = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
 
                     with self.frame_lock:
                         self.latest_frame = frame
