@@ -43,6 +43,7 @@ FRAME_HEIGHT = int(os.environ.get('FRAME_HEIGHT', '360'))
 JPEG_QUALITY = int(os.environ.get('JPEG_QUALITY', '80'))
 WS_PORT = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL = int(os.environ.get('LOG_INTERVAL', '5'))  # Log every N seconds
+FORCE_OPENCV = os.environ.get('FORCE_OPENCV', '').strip().lower() in ('1', 'true', 'yes')
 
 # Configure logging
 logging.basicConfig(
@@ -71,6 +72,8 @@ class VideoAIService:
         self.last_frame_time = 0
         self.fps = 0.0
         self.frame_times = []
+        self.video_backend = "unknown"
+        self.gst_decoder = None
         
         # Latest frame storage (thread-safe via GIL for simple assignment)
         self.latest_frame: Optional[np.ndarray] = None
@@ -101,17 +104,11 @@ class VideoAIService:
         - videoconvert: Format conversion
         - appsink: Delivers frames to Python
         """
-        # Try hardware decode first, fall back to software
-        # nvdec for NVIDIA, vaapi for Intel, avdec for software
-        decode_element = "avdec_h264"  # Software decode (most compatible)
-        
-        # Check for NVIDIA hardware decode
-        if os.path.exists('/dev/nvidia0'):
-            decode_element = "nvh264dec"  # NVIDIA hardware decode
-            logger.info("Using NVIDIA hardware decode (nvh264dec)")
+        # Choose the best available H264 decoder from GStreamer
+        decode_element = self._select_gst_decoder()
         
         pipeline = f'''
-            rtspsrc location={RTSP_URL} latency=0 buffer-mode=auto !
+            rtspsrc location={RTSP_URL} latency=0 buffer-mode=auto protocols=tcp !
             rtph264depay !
             h264parse !
             {decode_element} !
@@ -122,6 +119,29 @@ class VideoAIService:
             appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false
         '''
         return pipeline
+
+    def _select_gst_decoder(self) -> str:
+        """Pick the best available H264 decoder element."""
+        # Order of preference: NVIDIA NVDEC, Intel VAAPI, software
+        candidates = ("nvh264dec", "vaapih264dec", "avdec_h264")
+        for element in candidates:
+            try:
+                if Gst.ElementFactory.find(element) is not None:
+                    if element == "nvh264dec":
+                        logger.info("Using NVIDIA hardware decode (nvh264dec)")
+                    elif element == "vaapih264dec":
+                        logger.info("Using Intel VAAPI decode (vaapih264dec)")
+                    else:
+                        logger.info("Using software decode (avdec_h264)")
+                    self.gst_decoder = element
+                    return element
+            except Exception:
+                # If GStreamer isn't fully initialized, fall back below
+                continue
+
+        logger.warning("No GStreamer H264 decoder found, falling back to avdec_h264")
+        self.gst_decoder = "avdec_h264"
+        return "avdec_h264"
     
     def _start_gstreamer(self) -> bool:
         """Initialize GStreamer pipeline."""
@@ -436,7 +456,9 @@ class VideoAIService:
             "frames_processed": self.frame_count,
             "uptime_seconds": int(time.time() - self.start_time),
             "model": MODEL_PATH,
-            "rtsp_url": RTSP_URL
+            "rtsp_url": RTSP_URL,
+            "video_backend": self.video_backend,
+            "gst_decoder": self.gst_decoder
         })
     
     async def start(self):
@@ -446,7 +468,13 @@ class VideoAIService:
         backend = "OpenCV"
         
         # Try GStreamer first, fall back to OpenCV capture loop
-        if GST_AVAILABLE:
+        if FORCE_OPENCV:
+            logger.warning("FORCE_OPENCV enabled - skipping GStreamer")
+            logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
+            capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
+            capture_thread.start()
+            backend = "OpenCV"
+        elif GST_AVAILABLE:
             if not self._start_gstreamer():
                 logger.warning("GStreamer failed, falling back to OpenCV")
                 logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
@@ -465,6 +493,7 @@ class VideoAIService:
         # Start frame processing (will wait for frames when they become available)
         asyncio.create_task(self.process_frames())
         
+        self.video_backend = backend
         logger.info(f"Video capture backend: {backend}")
         logger.info("Service started - waiting for RTSP stream...")
     
