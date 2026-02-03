@@ -11,14 +11,17 @@ kubectl apply -f k8s/
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
 docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
 
-# rebuild and push
+# rebuild and push gateway
 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/gateway:latest -f Dockerfile .
 docker push registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
 
-# dont forget to git pull/pushh
+# rebuild and push video-ai-service (NEW test service)
 
-#
+docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu -f video-ai-service/Dockerfile.gpu ./video-ai-service
+docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
+
+# dont forget to git pull/pushh
 
 kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
 
