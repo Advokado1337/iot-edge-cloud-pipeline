@@ -1,6 +1,6 @@
 Test
 
-kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto -n ed5ge-rise-default
+kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service -n ed5ge-rise-default
 
 # then on the cluster
 
