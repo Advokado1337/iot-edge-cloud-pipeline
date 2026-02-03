@@ -93,6 +93,8 @@ class VideoAIService:
         # Video capture (initialized later)
         self.cap = None
         self.gst_pipeline = None
+        self.gst_appsink = None
+        self.gst_capture_thread = None
         
     def _build_gstreamer_pipeline(self) -> str:
         """
@@ -157,8 +159,11 @@ class VideoAIService:
             
             # Get appsink and configure
             appsink = self.gst_pipeline.get_by_name('sink')
-            appsink.set_property('emit-signals', True)
-            appsink.connect('new-sample', self._on_gst_sample)
+            appsink.set_property('emit-signals', False)
+            appsink.set_property('sync', False)
+            appsink.set_property('max-buffers', 1)
+            appsink.set_property('drop', True)
+            self.gst_appsink = appsink
             
             # Start pipeline
             self.gst_pipeline.set_state(Gst.State.PLAYING)
@@ -210,6 +215,43 @@ class VideoAIService:
                 self.latest_frame = frame
                 
         return Gst.FlowReturn.OK
+
+    def _gst_capture_loop(self):
+        """Pull-based GStreamer appsink loop to avoid callback thread issues."""
+        if self.gst_appsink is None:
+            logger.error("GStreamer appsink not initialized")
+            return
+
+        while self.running and self.gst_pipeline is not None:
+            try:
+                # Try to pull a sample with timeout (in nanoseconds)
+                sample = self.gst_appsink.emit('try-pull-sample', 100 * Gst.MSECOND)
+                if sample is None:
+                    continue
+
+                buffer = sample.get_buffer()
+                caps = sample.get_caps()
+
+                # Extract frame dimensions
+                struct = caps.get_structure(0)
+                width = struct.get_value('width')
+                height = struct.get_value('height')
+
+                # Map buffer to numpy array
+                success, map_info = buffer.map(Gst.MapFlags.READ)
+                if success:
+                    frame = np.ndarray(
+                        (height, width, 3),
+                        buffer=map_info.data,
+                        dtype=np.uint8
+                    ).copy()
+                    buffer.unmap(map_info)
+
+                    with self.frame_lock:
+                        self.latest_frame = frame
+            except Exception as e:
+                logger.warning(f"GStreamer capture error: {e}")
+                time.sleep(0.1)
     
     def _start_opencv(self) -> bool:
         """Fallback to OpenCV VideoCapture if GStreamer not available."""
@@ -483,6 +525,8 @@ class VideoAIService:
                 backend = "OpenCV"
             else:
                 backend = "GStreamer"
+                self.gst_capture_thread = threading.Thread(target=self._gst_capture_loop, daemon=True)
+                self.gst_capture_thread.start()
         else:
             logger.info("GStreamer not available, using OpenCV")
             logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
