@@ -19,6 +19,7 @@ spec:
       containers:
         - name: video-ai-service
           image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
+          imagePullPolicy: Always
           ports:
             - containerPort: 8080
               name: websocket

@@ -216,8 +216,29 @@ class VideoAIService:
     def _opencv_capture_loop(self):
         """Background thread for OpenCV capture (fallback mode)."""
         frame_interval = 1.0 / TARGET_FPS
+        reconnect_delay = 5  # seconds between reconnection attempts
         
         while self.running:
+            # If not connected, try to connect
+            if self.cap is None or not self.cap.isOpened():
+                logger.info(f"Connecting to RTSP stream: {RTSP_URL}")
+                try:
+                    if self.cap:
+                        self.cap.release()
+                    self.cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+                    self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    
+                    if self.cap.isOpened():
+                        logger.info("RTSP stream connected successfully")
+                    else:
+                        logger.warning(f"RTSP stream not available, retrying in {reconnect_delay}s...")
+                        time.sleep(reconnect_delay)
+                        continue
+                except Exception as e:
+                    logger.warning(f"Failed to connect to RTSP: {e}, retrying in {reconnect_delay}s...")
+                    time.sleep(reconnect_delay)
+                    continue
+            
             start = time.time()
             
             ret, frame = self.cap.read()
@@ -229,12 +250,12 @@ class VideoAIService:
                 with self.frame_lock:
                     self.latest_frame = frame
             else:
-                # Try to reconnect
+                # Lost connection, will reconnect on next iteration
                 logger.warning("Lost RTSP connection, reconnecting...")
                 self.cap.release()
+                self.cap = None
                 time.sleep(1)
-                self.cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
-                self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                continue
             
             # Rate limiting
             elapsed = time.time() - start
@@ -392,9 +413,16 @@ class VideoAIService:
     
     async def health_handler(self, request: web.Request) -> web.Response:
         """Health check endpoint."""
+        # Always return healthy - video connection is optional
+        video_connected = False
+        if self.gst_pipeline is not None:
+            video_connected = True
+        elif self.cap is not None and self.cap.isOpened():
+            video_connected = True
         return web.json_response({
             "status": "healthy",
             "service": "video-ai-service",
+            "video_connected": video_connected,
             "fps": round(self.fps, 1),
             "clients": len(self.clients),
             "frames_processed": self.frame_count
@@ -415,38 +443,30 @@ class VideoAIService:
         """Start the service."""
         self.running = True
         self.start_time = time.time()
+        backend = "OpenCV"
         
-        # Try GStreamer first, fall back to OpenCV
+        # Try GStreamer first, fall back to OpenCV capture loop
         if GST_AVAILABLE:
             if not self._start_gstreamer():
                 logger.warning("GStreamer failed, falling back to OpenCV")
-                if not self._start_opencv():
-                    raise RuntimeError("Failed to start video capture")
-                # Start OpenCV capture thread
+                logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
                 capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
                 capture_thread.start()
+                backend = "OpenCV"
+            else:
+                backend = "GStreamer"
         else:
-            if not self._start_opencv():
-                raise RuntimeError("Failed to start video capture")
-            # Start OpenCV capture thread
+            logger.info("GStreamer not available, using OpenCV")
+            logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
             capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
             capture_thread.start()
+            backend = "OpenCV"
         
-        # Wait for first frame
-        logger.info("Waiting for first frame...")
-        for _ in range(50):  # 5 second timeout
-            with self.frame_lock:
-                if self.latest_frame is not None:
-                    break
-            await asyncio.sleep(0.1)
-        
-        if self.latest_frame is None:
-            logger.warning("No frames received yet, but continuing...")
-        else:
-            logger.info("First frame received, starting processing")
-        
-        # Start frame processing
+        # Start frame processing (will wait for frames when they become available)
         asyncio.create_task(self.process_frames())
+        
+        logger.info(f"Video capture backend: {backend}")
+        logger.info("Service started - waiting for RTSP stream...")
     
     def stop(self):
         """Stop the service."""
@@ -469,19 +489,18 @@ async def main():
     app.router.add_get('/health', service.health_handler)
     app.router.add_get('/metrics', service.metrics_handler)
     
-    # Start video+AI processing
-    await service.start()
-    
     # Start web server
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, '0.0.0.0', WS_PORT)
+    await site.start()
     
     logger.info(f"Video+AI Service started on port {WS_PORT}")
     logger.info(f"WebSocket endpoint: ws://0.0.0.0:{WS_PORT}/ws/video")
     logger.info(f"Health endpoint: http://0.0.0.0:{WS_PORT}/health")
     
-    await site.start()
+    # Start video+AI processing after web server is live
+    await service.start()
     
     # Keep running
     try:
