@@ -164,6 +164,7 @@ class VideoAIService:
             
             # Get appsink and configure
             appsink = self.gst_pipeline.get_by_name('sink')
+            appsink = GstApp.AppSink.cast(appsink)
             appsink.set_property('emit-signals', False)
             appsink.set_property('sync', False)
             appsink.set_property('max-buffers', 1)
@@ -230,7 +231,7 @@ class VideoAIService:
         while self.running and self.gst_pipeline is not None:
             try:
                 # Try to pull a sample with timeout (in nanoseconds)
-                sample = self.gst_appsink.emit('try-pull-sample', 100 * Gst.MSECOND)
+                sample = self.gst_appsink.try_pull_sample(100 * Gst.MSECOND)
                 if sample is None:
                     continue
 
@@ -242,22 +243,16 @@ class VideoAIService:
                 width = struct.get_value('width')
                 height = struct.get_value('height')
 
-                # Map buffer to numpy array
-                success, map_info = buffer.map(Gst.MapFlags.READ)
-                if success:
-                    frame = np.ndarray(
-                        (height, width, 3),
-                        buffer=map_info.data,
-                        dtype=np.uint8
-                    ).copy()
-                    buffer.unmap(map_info)
+                # Extract bytes and reshape (avoids map/unmap lifetime issues)
+                data = buffer.extract_dup(0, buffer.get_size())
+                frame = np.frombuffer(data, dtype=np.uint8).reshape((height, width, 3))
 
-                    # Resize in Python to keep pipeline minimal/stable
-                    if frame.shape[1] != FRAME_WIDTH or frame.shape[0] != FRAME_HEIGHT:
-                        frame = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
+                # Resize in Python to keep pipeline minimal/stable
+                if frame.shape[1] != FRAME_WIDTH or frame.shape[0] != FRAME_HEIGHT:
+                    frame = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
 
-                    with self.frame_lock:
-                        self.latest_frame = frame
+                with self.frame_lock:
+                    self.latest_frame = frame
             except Exception as e:
                 logger.warning(f"GStreamer capture error: {e}")
                 time.sleep(0.1)
