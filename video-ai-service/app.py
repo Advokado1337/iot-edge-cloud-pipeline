@@ -100,14 +100,15 @@ class VideoAIService:
         self.gst_capture_thread = None
         self.gst_use_emit = False
         self.opencv_backend_name = "OpenCV-FFmpeg"
+        self.gst_inited = False
+        self.opencv_has_gst = self._detect_opencv_gst()
         
     def _build_gstreamer_pipeline(self) -> str:
         """
-        Build GStreamer pipeline string with leaky queue.
+        Build GStreamer pipeline string for stability.
         
         Key elements:
-        - rtspsrc: RTSP source with low latency
-        - queue with leaky=downstream: Drops old frames, keeps latest
+        - rtspsrc: RTSP source
         - videoconvert: Format conversion
         - appsink: Delivers frames to Python
         """
@@ -119,20 +120,33 @@ class VideoAIService:
         # Choose the best available H264 decoder from GStreamer
         decode_element = self._select_gst_decoder()
 
-        # Minimal pipeline to reduce crash risk; resize happens in Python
+        # Stable, minimal pipeline (matches gst-launch test)
         pipeline = f'''
-            rtspsrc location={RTSP_URL} latency=0 buffer-mode=auto protocols=tcp !
+            rtspsrc location={RTSP_URL} latency=0 protocols=tcp !
             rtph264depay !
             h264parse !
             {decode_element} !
             videoconvert !
-            video/x-raw,format=BGR !
-            appsink name=sink
+            video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} !
+            appsink name=sink emit-signals=false sync=false max-buffers=1 drop=true
         '''
         return pipeline
 
+    def _ensure_gst_init(self):
+        """Initialize GStreamer once before using ElementFactory or pipelines."""
+        if GST_AVAILABLE and not self.gst_inited:
+            Gst.init(None)
+            self.gst_inited = True
+
     def _select_gst_decoder(self) -> str:
         """Pick the best available H264 decoder element."""
+        if not GST_AVAILABLE:
+            logger.warning("GStreamer GI not available, using avdec_h264")
+            self.gst_decoder = "avdec_h264"
+            return "avdec_h264"
+
+        self._ensure_gst_init()
+
         # Order of preference: NVIDIA NVDEC, Intel VAAPI, software
         candidates = ("nvh264dec", "vaapih264dec", "avdec_h264")
         for element in candidates:
@@ -160,7 +174,7 @@ class VideoAIService:
             return False
             
         try:
-            Gst.init(None)
+            self._ensure_gst_init()
             pipeline_str = self._build_gstreamer_pipeline()
             logger.info(f"Starting GStreamer pipeline")
             
@@ -288,25 +302,57 @@ class VideoAIService:
     def _build_opencv_gst_pipeline(self) -> str:
         """Build GStreamer pipeline string for OpenCV capture."""
         decode_element = self._select_gst_decoder()
+
         pipeline = (
             f"rtspsrc location={RTSP_URL} latency=0 protocols=tcp ! "
             "rtph264depay ! h264parse ! "
-            f"{decode_element} ! videoconvert ! "
-            "video/x-raw,format=BGR "
-            "! appsink drop=true max-buffers=1 sync=false"
+            f"{decode_element} ! "
+            "videoconvert ! "
+            f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} ! "
+            "appsink drop=true max-buffers=1 sync=false emit-signals=false"
         )
         return pipeline
 
     def _open_opencv_capture(self) -> cv2.VideoCapture:
         """Open OpenCV capture using either GStreamer or FFmpeg backend."""
         if USE_GST_OPENCV:
-            pipeline = OPENCV_GST_PIPELINE or self._build_opencv_gst_pipeline()
-            self.opencv_backend_name = "OpenCV-GStreamer"
-            logger.info(f"Using OpenCV GStreamer pipeline: {pipeline}")
-            return cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
+            if not self.opencv_has_gst:
+                logger.warning("OpenCV was built without GStreamer support; falling back to FFmpeg")
+            else:
+                pipeline = OPENCV_GST_PIPELINE or self._build_opencv_gst_pipeline()
+                self.opencv_backend_name = "OpenCV-GStreamer"
+                logger.info(f"Using OpenCV GStreamer pipeline: {pipeline}")
+                return cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
 
+        # FFmpeg backend with low-latency settings via environment
         self.opencv_backend_name = "OpenCV-FFmpeg"
-        return cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+        
+        # Set FFmpeg options for low latency before opening
+        # These are passed via environment variables for FFMPEG
+        os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = (
+            'rtsp_transport;tcp|'
+            'fflags;nobuffer|'
+            'flags;low_delay|'
+            'analyzeduration;100000|'  # 100ms analysis duration
+            'probesize;100000|'        # 100KB probe size
+            'max_delay;0|'
+            'reorder_queue_size;0'
+        )
+        
+        cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+        
+        # Additional buffer settings
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        
+        return cap
+
+    def _detect_opencv_gst(self) -> bool:
+        """Detect whether OpenCV is built with GStreamer support."""
+        try:
+            info = cv2.getBuildInformation()
+            return "GStreamer: YES" in info or "GStreamer" in info
+        except Exception:
+            return False
     
     def _opencv_capture_loop(self):
         """Background thread for OpenCV capture (fallback mode)."""
@@ -325,6 +371,8 @@ class VideoAIService:
                     
                     if self.cap.isOpened():
                         logger.info("RTSP stream connected successfully")
+                        # Flush any initial buffered frames
+                        self._flush_opencv_buffer()
                     else:
                         logger.warning(f"RTSP stream not available, retrying in {reconnect_delay}s...")
                         time.sleep(reconnect_delay)
@@ -335,6 +383,13 @@ class VideoAIService:
                     continue
             
             start = time.time()
+            
+            # Grab multiple frames to flush buffer (grab is faster than read)
+            # This ensures we get the most recent frame
+            if not USE_GST_OPENCV:
+                # Flush buffer by grabbing frames without decoding
+                for _ in range(2):
+                    self.cap.grab()
             
             ret, frame = self.cap.read()
             if ret:
@@ -356,6 +411,17 @@ class VideoAIService:
             elapsed = time.time() - start
             if elapsed < frame_interval:
                 time.sleep(frame_interval - elapsed)
+    
+    def _flush_opencv_buffer(self):
+        """Flush buffered frames from OpenCV capture to reduce initial latency."""
+        if self.cap is None:
+            return
+        logger.info("Flushing OpenCV buffer...")
+        flush_start = time.time()
+        # Grab frames for ~500ms to clear buffer
+        while time.time() - flush_start < 0.5:
+            self.cap.grab()
+        logger.info("Buffer flush complete")
     
     async def process_frames(self):
         """Main processing loop - runs inference and broadcasts results."""
