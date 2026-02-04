@@ -83,16 +83,20 @@ class VideoAIService:
         self.latest_frame: Optional[np.ndarray] = None
         self.frame_lock = threading.Lock()
         
-        # AI Model
-        logger.info(f"Loading YOLO model: {MODEL_PATH}")
-        self.model = YOLO(MODEL_PATH)
-        
-        # Try to use GPU if available
-        try:
-            self.model.to('cuda')
-            logger.info("YOLO model loaded on GPU (CUDA)")
-        except Exception as e:
-            logger.warning(f"GPU not available, using CPU: {e}")
+        # AI Model (skip in DEBUG_GST_ONLY to isolate capture issues)
+        if DEBUG_GST_ONLY:
+            self.model = None
+            logger.info("DEBUG_GST_ONLY: skipping YOLO model load")
+        else:
+            logger.info(f"Loading YOLO model: {MODEL_PATH}")
+            self.model = YOLO(MODEL_PATH)
+            
+            # Try to use GPU if available
+            try:
+                self.model.to('cuda')
+                logger.info("YOLO model loaded on GPU (CUDA)")
+            except Exception as e:
+                logger.warning(f"GPU not available, using CPU: {e}")
         
         # Video capture (initialized later)
         self.cap = None
@@ -651,6 +655,7 @@ async def main():
     app = web.Application()
     if DEBUG_GST_ONLY:
         logger.info("DEBUG_GST_ONLY enabled: running capture-only mode (no YOLO, no /ws/video)")
+    logger.info(f"OpenCV GStreamer support: {'yes' if service.opencv_has_gst else 'no'}")
     if not DEBUG_GST_ONLY:
         app.router.add_get('/ws/video', service.websocket_handler)
     app.router.add_get('/health', service.health_handler)
@@ -663,7 +668,8 @@ async def main():
     await site.start()
     
     logger.info(f"Video+AI Service started on port {WS_PORT}")
-    logger.info(f"WebSocket endpoint: ws://0.0.0.0:{WS_PORT}/ws/video")
+    if not DEBUG_GST_ONLY:
+        logger.info(f"WebSocket endpoint: ws://0.0.0.0:{WS_PORT}/ws/video")
     logger.info(f"Health endpoint: http://0.0.0.0:{WS_PORT}/health")
     
     # Start video+AI processing after web server is live
