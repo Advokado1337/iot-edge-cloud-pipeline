@@ -45,6 +45,8 @@ WS_PORT = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL = int(os.environ.get('LOG_INTERVAL', '5'))  # Log every N seconds
 FORCE_OPENCV = os.environ.get('FORCE_OPENCV', '').strip().lower() in ('1', 'true', 'yes')
 GST_PIPELINE_OVERRIDE = os.environ.get('GST_PIPELINE', '').strip()
+USE_GST_OPENCV = os.environ.get('USE_GST_OPENCV', '').strip().lower() in ('1', 'true', 'yes')
+OPENCV_GST_PIPELINE = os.environ.get('OPENCV_GST_PIPELINE', '').strip()
 
 # Configure logging
 logging.basicConfig(
@@ -96,6 +98,8 @@ class VideoAIService:
         self.gst_pipeline = None
         self.gst_appsink = None
         self.gst_capture_thread = None
+        self.gst_use_emit = False
+        self.opencv_backend_name = "OpenCV-FFmpeg"
         
     def _build_gstreamer_pipeline(self) -> str:
         """
@@ -164,12 +168,12 @@ class VideoAIService:
             
             # Get appsink and configure
             appsink = self.gst_pipeline.get_by_name('sink')
-            appsink = GstApp.AppSink.cast(appsink)
             appsink.set_property('emit-signals', False)
             appsink.set_property('sync', False)
             appsink.set_property('max-buffers', 1)
             appsink.set_property('drop', True)
             self.gst_appsink = appsink
+            self.gst_use_emit = not hasattr(appsink, "try_pull_sample")
             
             # Start pipeline
             self.gst_pipeline.set_state(Gst.State.PLAYING)
@@ -231,7 +235,10 @@ class VideoAIService:
         while self.running and self.gst_pipeline is not None:
             try:
                 # Try to pull a sample with timeout (in nanoseconds)
-                sample = self.gst_appsink.try_pull_sample(100 * Gst.MSECOND)
+                if self.gst_use_emit:
+                    sample = self.gst_appsink.emit('try-pull-sample', 100 * Gst.MSECOND)
+                else:
+                    sample = self.gst_appsink.try_pull_sample(100 * Gst.MSECOND)
                 if sample is None:
                     continue
 
@@ -261,9 +268,8 @@ class VideoAIService:
         """Fallback to OpenCV VideoCapture if GStreamer not available."""
         try:
             logger.info(f"Starting OpenCV capture: {RTSP_URL}")
-            
-            # OpenCV with FFmpeg backend
-            self.cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+
+            self.cap = self._open_opencv_capture()
             
             # Configure for low latency
             self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -278,6 +284,29 @@ class VideoAIService:
         except Exception as e:
             logger.error(f"Failed to start OpenCV: {e}")
             return False
+
+    def _build_opencv_gst_pipeline(self) -> str:
+        """Build GStreamer pipeline string for OpenCV capture."""
+        decode_element = self._select_gst_decoder()
+        pipeline = (
+            f"rtspsrc location={RTSP_URL} latency=0 protocols=tcp ! "
+            "rtph264depay ! h264parse ! "
+            f"{decode_element} ! videoconvert ! "
+            "video/x-raw,format=BGR "
+            "! appsink drop=true max-buffers=1 sync=false"
+        )
+        return pipeline
+
+    def _open_opencv_capture(self) -> cv2.VideoCapture:
+        """Open OpenCV capture using either GStreamer or FFmpeg backend."""
+        if USE_GST_OPENCV:
+            pipeline = OPENCV_GST_PIPELINE or self._build_opencv_gst_pipeline()
+            self.opencv_backend_name = "OpenCV-GStreamer"
+            logger.info(f"Using OpenCV GStreamer pipeline: {pipeline}")
+            return cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
+
+        self.opencv_backend_name = "OpenCV-FFmpeg"
+        return cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
     
     def _opencv_capture_loop(self):
         """Background thread for OpenCV capture (fallback mode)."""
@@ -291,7 +320,7 @@ class VideoAIService:
                 try:
                     if self.cap:
                         self.cap.release()
-                    self.cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
+                    self.cap = self._open_opencv_capture()
                     self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                     
                     if self.cap.isOpened():
@@ -519,14 +548,14 @@ class VideoAIService:
             logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
             capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
             capture_thread.start()
-            backend = "OpenCV"
+            backend = self.opencv_backend_name
         elif GST_AVAILABLE:
             if not self._start_gstreamer():
                 logger.warning("GStreamer failed, falling back to OpenCV")
                 logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
                 capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
                 capture_thread.start()
-                backend = "OpenCV"
+                backend = self.opencv_backend_name
             else:
                 backend = "GStreamer"
                 self.gst_capture_thread = threading.Thread(target=self._gst_capture_loop, daemon=True)
@@ -536,7 +565,7 @@ class VideoAIService:
             logger.info("Starting OpenCV capture thread (will retry until RTSP is available)...")
             capture_thread = threading.Thread(target=self._opencv_capture_loop, daemon=True)
             capture_thread.start()
-            backend = "OpenCV"
+            backend = self.opencv_backend_name
         
         # Start frame processing (will wait for frames when they become available)
         asyncio.create_task(self.process_frames())

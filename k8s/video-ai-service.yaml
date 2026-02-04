@@ -43,7 +43,9 @@ spec:
             - name: CUDA_VISIBLE_DEVICES
               value: "0"
             - name: FORCE_OPENCV
-              value: "0"
+              value: "1"
+            - name: USE_GST_OPENCV
+              value: "1"
           resources:
             requests:
               memory: "4Gi"
