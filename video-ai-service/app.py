@@ -47,6 +47,7 @@ FORCE_OPENCV = os.environ.get('FORCE_OPENCV', '').strip().lower() in ('1', 'true
 GST_PIPELINE_OVERRIDE = os.environ.get('GST_PIPELINE', '').strip()
 USE_GST_OPENCV = os.environ.get('USE_GST_OPENCV', '').strip().lower() in ('1', 'true', 'yes')
 OPENCV_GST_PIPELINE = os.environ.get('OPENCV_GST_PIPELINE', '').strip()
+DEBUG_GST_ONLY = os.environ.get('DEBUG_GST_ONLY', '').strip().lower() in ('1', 'true', 'yes')
 
 # Configure logging
 logging.basicConfig(
@@ -388,6 +389,11 @@ class VideoAIService:
     
     async def process_frames(self):
         """Main processing loop - runs inference and broadcasts results."""
+        if DEBUG_GST_ONLY:
+            logger.info("DEBUG_GST_ONLY enabled: skipping inference and websocket broadcast")
+            await self._gst_debug_loop()
+            return
+
         frame_interval = 1.0 / TARGET_FPS
         
         while self.running:
@@ -476,6 +482,29 @@ class VideoAIService:
                 self.last_log_time = now
             
             # Rate limiting
+            elapsed = time.time() - loop_start
+            if elapsed < frame_interval:
+                await asyncio.sleep(frame_interval - elapsed)
+
+    async def _gst_debug_loop(self):
+        """Minimal loop for debugging GStreamer capture only."""
+        frame_interval = 1.0 / TARGET_FPS
+        while self.running:
+            loop_start = time.time()
+            with self.frame_lock:
+                frame = self.latest_frame
+                self.latest_frame = None
+            if frame is None:
+                await asyncio.sleep(0.05)
+                continue
+            self.frame_count += 1
+            now = time.time()
+            self.frame_times.append(now)
+            self.frame_times = [t for t in self.frame_times if now - t < 1.0]
+            self.fps = len(self.frame_times)
+            if now - self.last_log_time >= LOG_INTERVAL:
+                logger.info(f"[GST-DEBUG] FPS: {self.fps:.1f} | Frames: {self.frame_count}")
+                self.last_log_time = now
             elapsed = time.time() - loop_start
             if elapsed < frame_interval:
                 await asyncio.sleep(frame_interval - elapsed)
@@ -620,7 +649,10 @@ async def main():
     
     # Create web application
     app = web.Application()
-    app.router.add_get('/ws/video', service.websocket_handler)
+    if DEBUG_GST_ONLY:
+        logger.info("DEBUG_GST_ONLY enabled: running capture-only mode (no YOLO, no /ws/video)")
+    if not DEBUG_GST_ONLY:
+        app.router.add_get('/ws/video', service.websocket_handler)
     app.router.add_get('/health', service.health_handler)
     app.router.add_get('/metrics', service.metrics_handler)
     
