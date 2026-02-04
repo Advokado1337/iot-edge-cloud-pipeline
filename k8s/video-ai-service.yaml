@@ -43,7 +43,7 @@ spec:
             - name: CUDA_VISIBLE_DEVICES
               value: "0"
             - name: FORCE_OPENCV
-              value: "1"
+              value: "0"
             - name: DEBUG_GST_ONLY
               value: "1"
           resources:
