@@ -44,7 +44,7 @@ kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8554:8554
 ssh -L 8889:127.0.0.1:8889 edge-ai-ICE -N
 kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8889:8889 -->
 
-# Camera 1 — PowerShell, using default ffmpeg on PATH (single-line)
+# Camera 1 — PowerShell, using default ffmpeg on PATH (single-line) a
 
 ```powershell
 ffmpeg -f dshow -i "video=USB2.0 HD UVC WebCam" -r 15 -s 640x360 -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp "rtsp://localhost:8554/drone"
