@@ -326,25 +326,7 @@ class VideoAIService:
 
         # FFmpeg backend with low-latency settings via environment
         self.opencv_backend_name = "OpenCV-FFmpeg"
-        
-        # Set FFmpeg options for low latency before opening
-        # These are passed via environment variables for FFMPEG
-        os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = (
-            'rtsp_transport;tcp|'
-            'fflags;nobuffer|'
-            'flags;low_delay|'
-            'analyzeduration;100000|'  # 100ms analysis duration
-            'probesize;100000|'        # 100KB probe size
-            'max_delay;0|'
-            'reorder_queue_size;0'
-        )
-        
-        cap = cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
-        
-        # Additional buffer settings
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        
-        return cap
+        return cv2.VideoCapture(RTSP_URL, cv2.CAP_FFMPEG)
 
     def _detect_opencv_gst(self) -> bool:
         """Detect whether OpenCV is built with GStreamer support."""
@@ -371,8 +353,6 @@ class VideoAIService:
                     
                     if self.cap.isOpened():
                         logger.info("RTSP stream connected successfully")
-                        # Flush any initial buffered frames
-                        self._flush_opencv_buffer()
                     else:
                         logger.warning(f"RTSP stream not available, retrying in {reconnect_delay}s...")
                         time.sleep(reconnect_delay)
@@ -383,13 +363,6 @@ class VideoAIService:
                     continue
             
             start = time.time()
-            
-            # Grab multiple frames to flush buffer (grab is faster than read)
-            # This ensures we get the most recent frame
-            if not USE_GST_OPENCV:
-                # Flush buffer by grabbing frames without decoding
-                for _ in range(2):
-                    self.cap.grab()
             
             ret, frame = self.cap.read()
             if ret:
@@ -412,16 +385,6 @@ class VideoAIService:
             if elapsed < frame_interval:
                 time.sleep(frame_interval - elapsed)
     
-    def _flush_opencv_buffer(self):
-        """Flush buffered frames from OpenCV capture to reduce initial latency."""
-        if self.cap is None:
-            return
-        logger.info("Flushing OpenCV buffer...")
-        flush_start = time.time()
-        # Grab frames for ~500ms to clear buffer
-        while time.time() - flush_start < 0.5:
-            self.cap.grab()
-        logger.info("Buffer flush complete")
     
     async def process_frames(self):
         """Main processing loop - runs inference and broadcasts results."""
