@@ -19,7 +19,6 @@ import os
 
 import cv2
 import numpy as np
-from ultralytics import YOLO
 
 # Try to import GStreamer, fall back to OpenCV if not available
 try:
@@ -49,6 +48,7 @@ USE_GST_OPENCV = os.environ.get('USE_GST_OPENCV', '').strip().lower() in ('1', '
 OPENCV_GST_PIPELINE = os.environ.get('OPENCV_GST_PIPELINE', '').strip()
 OPENCV_GST_FORCE_URL = os.environ.get('OPENCV_GST_FORCE_URL', '').strip().lower() in ('1', 'true', 'yes')
 DEBUG_GST_ONLY = os.environ.get('DEBUG_GST_ONLY', '').strip().lower() in ('1', 'true', 'yes')
+GST_DEBUG_SAMPLE_ONLY = os.environ.get('GST_DEBUG_SAMPLE_ONLY', '').strip().lower() in ('1', 'true', 'yes')
 
 # Configure logging
 logging.basicConfig(
@@ -89,6 +89,7 @@ class VideoAIService:
             self.model = None
             logger.info("DEBUG_GST_ONLY: skipping YOLO model load")
         else:
+            from ultralytics import YOLO
             logger.info(f"Loading YOLO model: {MODEL_PATH}")
             self.model = YOLO(MODEL_PATH)
             
@@ -106,6 +107,9 @@ class VideoAIService:
         self.gst_capture_thread = None
         self.gst_use_emit = False
         self.gst_logged_caps = False
+        self.gst_sample_only = GST_DEBUG_SAMPLE_ONLY
+        if self.gst_sample_only:
+            logger.info("GST_DEBUG_SAMPLE_ONLY enabled: skipping buffer mapping and OpenCV resize in capture loop")
         self.opencv_backend_name = "OpenCV-FFmpeg"
         self.gst_inited = False
         self.opencv_has_gst = self._detect_opencv_gst()
@@ -277,6 +281,12 @@ class VideoAIService:
                     except Exception:
                         pass
                     self.gst_logged_caps = True
+
+                # In sample-only debug mode, don't map buffers or use OpenCV
+                if self.gst_sample_only:
+                    with self.frame_lock:
+                        self.latest_frame = True
+                    continue
 
                 # Extract frame dimensions
                 struct = caps.get_structure(0)
