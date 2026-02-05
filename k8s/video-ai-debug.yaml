@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: iot-video-ai-debug
+  namespace: ed5ge-rise-default
+  labels:
+    app: iot-video-ai-debug
+    component: iot-edge-pipeline
+spec:
+  restartPolicy: Always
+  containers:
+    - name: debug
+      image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gstfix
+      imagePullPolicy: Always
+      command: ["bash", "-lc", "sleep infinity"]
+      env:
+        - name: RTSP_URL
+          value: "rtsp://iot-mediamtx:8554/drone"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "512Mi"
+        limits:
+          memory: "512Mi"
+  nodeSelector:
+    accelerator: nvidia-gtx-2080ti
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
