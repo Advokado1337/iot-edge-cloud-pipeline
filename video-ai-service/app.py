@@ -47,6 +47,7 @@ FORCE_OPENCV = os.environ.get('FORCE_OPENCV', '').strip().lower() in ('1', 'true
 GST_PIPELINE_OVERRIDE = os.environ.get('GST_PIPELINE', '').strip()
 USE_GST_OPENCV = os.environ.get('USE_GST_OPENCV', '').strip().lower() in ('1', 'true', 'yes')
 OPENCV_GST_PIPELINE = os.environ.get('OPENCV_GST_PIPELINE', '').strip()
+OPENCV_GST_FORCE_URL = os.environ.get('OPENCV_GST_FORCE_URL', '').strip().lower() in ('1', 'true', 'yes')
 DEBUG_GST_ONLY = os.environ.get('DEBUG_GST_ONLY', '').strip().lower() in ('1', 'true', 'yes')
 
 # Configure logging
@@ -132,7 +133,7 @@ class VideoAIService:
             h264parse !
             {decode_element} !
             videoconvert !
-            video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} !
+            video/x-raw,format=BGR !
             appsink name=sink emit-signals=false sync=false max-buffers=1 drop=true
         '''
         return pipeline
@@ -313,7 +314,7 @@ class VideoAIService:
             "rtph264depay ! h264parse ! "
             f"{decode_element} ! "
             "videoconvert ! "
-            f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} ! "
+            "video/x-raw,format=BGR ! "
             "appsink drop=true max-buffers=1 sync=false emit-signals=false"
         )
         return pipeline
@@ -324,10 +325,22 @@ class VideoAIService:
             if not self.opencv_has_gst:
                 logger.warning("OpenCV was built without GStreamer support; falling back to FFmpeg")
             else:
+                if OPENCV_GST_FORCE_URL:
+                    logger.info("Using OpenCV GStreamer URL mode")
+                    self.opencv_backend_name = "OpenCV-GStreamer(URL)"
+                    return cv2.VideoCapture(RTSP_URL, cv2.CAP_GSTREAMER)
+
                 pipeline = OPENCV_GST_PIPELINE or self._build_opencv_gst_pipeline()
-                self.opencv_backend_name = "OpenCV-GStreamer"
+                self.opencv_backend_name = "OpenCV-GStreamer(Pipeline)"
                 logger.info(f"Using OpenCV GStreamer pipeline: {pipeline}")
-                return cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
+                cap = cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
+                if cap.isOpened():
+                    return cap
+
+                logger.warning("OpenCV GStreamer pipeline failed to open; falling back to URL mode")
+                cap.release()
+                self.opencv_backend_name = "OpenCV-GStreamer(URL)"
+                return cv2.VideoCapture(RTSP_URL, cv2.CAP_GSTREAMER)
 
         # FFmpeg backend with low-latency settings via environment
         self.opencv_backend_name = "OpenCV-FFmpeg"
@@ -337,7 +350,10 @@ class VideoAIService:
         """Detect whether OpenCV is built with GStreamer support."""
         try:
             info = cv2.getBuildInformation()
-            return "GStreamer: YES" in info or "GStreamer" in info
+            for line in info.splitlines():
+                if "GStreamer" in line:
+                    return "YES" in line
+            return False
         except Exception:
             return False
     
@@ -357,6 +373,14 @@ class VideoAIService:
                     self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                     
                     if self.cap.isOpened():
+                        try:
+                            backend = self.cap.getBackendName()
+                            if backend:
+                                self.opencv_backend_name = f"OpenCV-{backend}"
+                                self.video_backend = self.opencv_backend_name
+                                logger.info(f"OpenCV backend actual: {backend}")
+                        except Exception:
+                            pass
                         logger.info("RTSP stream connected successfully")
                     else:
                         logger.warning(f"RTSP stream not available, retrying in {reconnect_delay}s...")
