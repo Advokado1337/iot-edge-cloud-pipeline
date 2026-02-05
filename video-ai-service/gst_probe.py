@@ -6,7 +6,7 @@ try:
     import gi
     gi.require_version("Gst", "1.0")
     gi.require_version("GstApp", "1.0")
-    from gi.repository import Gst
+    from gi.repository import Gst, GstApp
     GST_AVAILABLE = True
 except Exception as exc:
     GST_AVAILABLE = False
@@ -79,11 +79,15 @@ def main():
     if appsink is None:
         logger.error("appsink not found in pipeline")
         return 1
+    # Some GI builds don't expose AppSink.cast; emit(...) works either way.
+    if hasattr(GstApp.AppSink, "cast"):
+        appsink = GstApp.AppSink.cast(appsink)
 
     appsink.set_property("emit-signals", False)
     appsink.set_property("sync", False)
     appsink.set_property("max-buffers", 1)
     appsink.set_property("drop", True)
+    logger.info(f"AppSink has try_pull_sample: {hasattr(appsink, 'try_pull_sample')}")
 
     pipeline.set_state(Gst.State.PLAYING)
 
@@ -126,10 +130,11 @@ def main():
                     break
 
             sample = None
+            timeout_ns = 100 * Gst.MSECOND
             if hasattr(appsink, "try_pull_sample"):
-                sample = appsink.try_pull_sample(100 * Gst.MSECOND)
+                sample = appsink.try_pull_sample(timeout_ns)
             else:
-                sample = appsink.emit("try-pull-sample", 100 * Gst.MSECOND)
+                sample = appsink.emit("try-pull-sample", timeout_ns)
 
             if sample is None:
                 if time.time() - last_sample_time >= LOG_INTERVAL and not warned_no_samples:

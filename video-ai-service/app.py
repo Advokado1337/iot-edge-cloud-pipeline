@@ -105,6 +105,7 @@ class VideoAIService:
         self.gst_appsink = None
         self.gst_capture_thread = None
         self.gst_use_emit = False
+        self.gst_logged_caps = False
         self.opencv_backend_name = "OpenCV-FFmpeg"
         self.gst_inited = False
         self.opencv_has_gst = self._detect_opencv_gst()
@@ -194,6 +195,7 @@ class VideoAIService:
             appsink.set_property('drop', True)
             self.gst_appsink = appsink
             self.gst_use_emit = not hasattr(appsink, "try_pull_sample")
+            logger.info(f"AppSink has try_pull_sample: {hasattr(appsink, 'try_pull_sample')}")
             
             # Start pipeline
             self.gst_pipeline.set_state(Gst.State.PLAYING)
@@ -258,12 +260,23 @@ class VideoAIService:
                 if self.gst_use_emit:
                     sample = self.gst_appsink.emit('try-pull-sample', 100 * Gst.MSECOND)
                 else:
-                    sample = self.gst_appsink.try_pull_sample(100 * Gst.MSECOND)
+                    try:
+                        sample = self.gst_appsink.try_pull_sample(100 * Gst.MSECOND)
+                    except AttributeError:
+                        logger.warning("AppSink try_pull_sample not available on instance; switching to emit")
+                        self.gst_use_emit = True
+                        sample = self.gst_appsink.emit('try-pull-sample', 100 * Gst.MSECOND)
                 if sample is None:
                     continue
 
                 buffer = sample.get_buffer()
                 caps = sample.get_caps()
+                if not self.gst_logged_caps:
+                    try:
+                        logger.info(f"GStreamer sample caps: {caps.to_string()}")
+                    except Exception:
+                        pass
+                    self.gst_logged_caps = True
 
                 # Extract frame dimensions
                 struct = caps.get_structure(0)
