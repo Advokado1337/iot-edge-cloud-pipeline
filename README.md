@@ -28,6 +28,10 @@ docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu -f video-ai-service/Dockerfile.gpu ./video-ai-service
 docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
 
+# GStreamer probe (debug only)
+docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest -f video-ai-service/Dockerfile.gsttest ./video-ai-service
+docker push registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest
+
 # dont forget to git pull/pushh
 
 kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80

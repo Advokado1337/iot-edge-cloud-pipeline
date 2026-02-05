@@ -88,12 +88,28 @@ docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
 docker build -t video-ai-service:cpu -f Dockerfile.cpu .
 ```
 
+### GStreamer Probe (Debug Only)
+
+Use this minimal image to validate RTSP + GStreamer in isolation (no YOLO, no OpenCV).
+
+```bash
+docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest -f Dockerfile.gsttest .
+docker push registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest
+```
+
 ## Deployment
 
 Apply the Kubernetes manifest:
 
 ```bash
 kubectl apply -f k8s/video-ai-service.yaml
+```
+
+For the GStreamer probe:
+
+```bash
+kubectl apply -f k8s/video-gst-test.yaml
+kubectl logs -n ed5ge-rise-default -l app=iot-video-gst-test -f
 ```
 
 ## Expected Performance Improvement
