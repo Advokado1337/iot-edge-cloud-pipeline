@@ -104,9 +104,27 @@ def main():
 
     frames = 0
     last_log = time.time()
+    last_sample_time = time.time()
+    warned_no_samples = False
 
     try:
         while True:
+            # Check for async errors while running
+            msg = bus.timed_pop_filtered(
+                0,
+                Gst.MessageType.ERROR | Gst.MessageType.EOS,
+            )
+            if msg:
+                if msg.type == Gst.MessageType.ERROR:
+                    err, debug = msg.parse_error()
+                    logger.error(f"GStreamer error: {err.message}")
+                    if debug:
+                        logger.error(f"Debug info: {debug}")
+                    break
+                if msg.type == Gst.MessageType.EOS:
+                    logger.warning("GStreamer EOS reached")
+                    break
+
             sample = None
             if hasattr(appsink, "try_pull_sample"):
                 sample = appsink.try_pull_sample(100 * Gst.MSECOND)
@@ -114,9 +132,14 @@ def main():
                 sample = appsink.emit("try-pull-sample", 100 * Gst.MSECOND)
 
             if sample is None:
+                if time.time() - last_sample_time >= LOG_INTERVAL and not warned_no_samples:
+                    logger.warning("No samples received yet (still waiting on RTSP frames)")
+                    warned_no_samples = True
                 continue
 
             frames += 1
+            last_sample_time = time.time()
+            warned_no_samples = False
             now = time.time()
             if now - last_log >= LOG_INTERVAL:
                 fps = frames / (now - last_log)
