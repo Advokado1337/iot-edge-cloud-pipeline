@@ -548,8 +548,9 @@ class VideoAIService:
         
         # Send to all clients
         disconnected = set()
-        
-        for client in self.clients:
+
+        # Iterate over a snapshot to avoid "set changed size during iteration"
+        for client in list(self.clients):
             try:
                 # Send binary frame
                 await client.send_bytes(frame_message)
@@ -560,7 +561,8 @@ class VideoAIService:
                 disconnected.add(client)
         
         # Remove disconnected clients
-        self.clients -= disconnected
+        if disconnected:
+            self.clients -= disconnected
     
     async def websocket_handler(self, request: web.Request) -> web.WebSocketResponse:
         """Handle WebSocket connections from dashboard."""

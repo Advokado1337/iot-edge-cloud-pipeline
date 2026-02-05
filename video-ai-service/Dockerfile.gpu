@@ -2,45 +2,13 @@
 # ==================
 # GPU-accelerated combined video + AI service with GStreamer
 #
-# Based on NVIDIA CUDA image with GStreamer support
+# Uses a prebuilt base image to keep rebuilds fast.
 
-FROM nvidia/cuda:12.1.0-runtime-ubuntu22.04
+ARG BASE_IMAGE=registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu
+FROM ${BASE_IMAGE}
 
-# Prevent interactive prompts during build
-ENV DEBIAN_FRONTEND=noninteractive
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    python3 \
-    python3-pip \
-    python3-opencv \
-    python3-gi \
-    gstreamer1.0-tools \
-    gstreamer1.0-plugins-base \
-    gstreamer1.0-plugins-good \
-    gstreamer1.0-plugins-bad \
-    gstreamer1.0-plugins-ugly \
-    gstreamer1.0-libav \
-    gir1.2-gstreamer-1.0 \
-    gir1.2-gst-plugins-base-1.0 \
-    libgstreamer1.0-dev \
-    libgstreamer-plugins-base1.0-dev \
-    libgl1-mesa-glx \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender-dev \
-    ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
-
-# Set working directory
+# Set working directory (base already sets /app, but keep explicit)
 WORKDIR /app
-
-# Copy requirements first (for Docker layer caching)
-COPY requirements.txt .
-
-# Install Python dependencies
-RUN pip3 install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY app.py .

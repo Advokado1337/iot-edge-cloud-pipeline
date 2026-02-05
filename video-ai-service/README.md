@@ -73,6 +73,11 @@ ws.onmessage = (event) => {
 ### GPU Version (Production)
 
 ```bash
+# Build base image once (or whenever requirements/system deps change)
+docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu -f Dockerfile.gpu.base .
+docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu
+
+# Fast rebuilds for app-only changes
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu -f Dockerfile.gpu .
 docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
 ```

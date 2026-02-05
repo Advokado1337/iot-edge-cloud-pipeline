@@ -20,6 +20,11 @@ docker push registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
 
 # rebuild and push video-ai-service (NEW test service)
 
+# build base image once (or when requirements/system deps change)
+docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu -f video-ai-service/Dockerfile.gpu.base ./video-ai-service
+docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu
+
+# fast rebuilds for app-only changes
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu -f video-ai-service/Dockerfile.gpu ./video-ai-service
 docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
 
