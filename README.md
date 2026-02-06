@@ -8,6 +8,8 @@ kubectl apply -f k8s/
 
 kubectl apply -f k8s/mosquitto.yaml -f k8s/mediamtx.yaml -f k8s/gateway.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
 
+kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
+
 # rebuild and push t
 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
@@ -21,14 +23,17 @@ docker push registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
 # rebuild and push video-ai-service (NEW test service)
 
 # build base image once (or when requirements/system deps change)
+
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu -f video-ai-service/Dockerfile.gpu.base ./video-ai-service
 docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu
 
-# fast rebuilds for app-only changes
+# fast rebuilds for app-only changes keep in mind the tag :xxx
+
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu -f video-ai-service/Dockerfile.gpu ./video-ai-service
 docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
 
 # GStreamer probe (debug only)
+
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest -f video-ai-service/Dockerfile.gsttest ./video-ai-service
 docker push registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest
 

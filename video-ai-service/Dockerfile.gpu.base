@@ -13,7 +13,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 #  - python3-gi + gir1.2-*       = GStreamer Python bindings (GI)
 #  - gstreamer1.0-*              = GStreamer runtime + plugins
 #  - libturbojpeg0-dev            = C library for PyTurboJPEG
-#  - NO python3-opencv / cv2     = avoids native crash with GI
+#  - NO apt python3-opencv        = avoids native crash with GI
+#  - opencv-python-headless (pip) = safe cv2 for ultralytics
+
+# Layer 1: system packages (~few hundred MB)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-pip \
@@ -38,6 +41,12 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-# Install Python deps and ensure no OpenCV sneaks in
+# Layer 2a: PyTorch core (~2 GB)
+RUN pip3 install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cu121
+
+# Layer 2b: torchvision (~500 MB)
+RUN pip3 install --no-cache-dir torchvision --index-url https://download.pytorch.org/whl/cu121
+
+# Layer 3: ultralytics + opencv-headless + remaining deps (~few hundred MB)
 RUN pip3 install --no-cache-dir -r requirements.txt \
-    && pip3 uninstall -y opencv-python opencv-python-headless opencv-contrib-python 2>/dev/null || true
+    && pip3 uninstall -y opencv-python opencv-contrib-python 2>/dev/null || true

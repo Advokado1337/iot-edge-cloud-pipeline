@@ -9,6 +9,10 @@ aiohttp>=3.9.0
 ultralytics>=8.0.0
 numpy<2.0.0
 
+# OpenCV headless (pip) — required by ultralytics at import time.
+# This is the pip build, NOT apt python3-opencv which crashes with GI/GStreamer.
+opencv-python-headless>=4.8.0
+
 # Image processing (Pillow is the JPEG fallback; TurboJPEG is preferred)
 Pillow>=10.2.0
 PyTurboJPEG>=1.7.0
