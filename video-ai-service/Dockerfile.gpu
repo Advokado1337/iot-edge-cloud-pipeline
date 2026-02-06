@@ -4,7 +4,7 @@
 #
 # Uses a prebuilt base image to keep rebuilds fast.
 
-ARG BASE_IMAGE=registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu2
+ARG BASE_IMAGE=registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu3
 FROM ${BASE_IMAGE}
 
 # Set working directory (base already sets /app, but keep explicit)
