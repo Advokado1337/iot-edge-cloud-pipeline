@@ -44,6 +44,12 @@ spec:
               value: "0"
             - name: RTSP_LATENCY_MS
               value: "0"
+            - name: PYTHONFAULTHANDLER
+              value: "1"
+            - name: GST_DEBUG
+              value: "2"
+            - name: G_SLICE
+              value: "always-malloc"
           resources:
             requests:
               memory: "4Gi"

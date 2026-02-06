@@ -97,15 +97,15 @@ def _select_decoder() -> str:
     return "avdec_h264"
 
 
-def _build_pipeline() -> str:
-    """Build the GStreamer pipeline string."""
+def _build_pipeline() -> tuple[str, str]:
+    """Build the GStreamer pipeline string. Returns (pipeline_str, decoder_name)."""
     if GST_PIPELINE:
         logger.info("Using GST_PIPELINE env override")
-        return GST_PIPELINE
+        return GST_PIPELINE, "custom"
 
     decoder = _select_decoder()
 
-    return (
+    pipe = (
         f"rtspsrc location={RTSP_URL} latency={RTSP_LATENCY_MS} "
         f"protocols=tcp drop-on-latency=true do-retransmission=false ! "
         f"rtph264depay ! h264parse ! "
@@ -115,6 +115,7 @@ def _build_pipeline() -> str:
         f"queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 ! "
         f"appsink name=sink emit-signals=false sync=false max-buffers=1 drop=true"
     )
+    return pipe, decoder
 
 
 def encode_jpeg(frame_bgr: np.ndarray) -> bytes:
@@ -161,6 +162,8 @@ class VideoAIService:
         self._pipeline: Optional[Gst.Pipeline] = None
         self._appsink = None
         self._bus: Optional[Gst.Bus] = None
+        self._gst_lock = threading.Lock()   # protects pipeline teardown vs pull
+        self._cap_thread: Optional[threading.Thread] = None
 
         # AI model
         # Patch cv2 headless before ultralytics import — headless build has no
@@ -189,7 +192,7 @@ class VideoAIService:
     def _start_pipeline(self) -> bool:
         """Parse, configure & start the GStreamer pipeline."""
         try:
-            pipeline_str = _build_pipeline()
+            pipeline_str, self.decoder_name = _build_pipeline()
             logger.info(f"Pipeline: {pipeline_str}")
 
             self._pipeline = Gst.parse_launch(pipeline_str)
@@ -291,7 +294,10 @@ class VideoAIService:
 
             # ---- pull a sample ----
             try:
-                sample = self._appsink.emit("try-pull-sample", 100 * Gst.MSECOND)
+                with self._gst_lock:
+                    if self._appsink is None:
+                        break
+                    sample = self._appsink.emit("try-pull-sample", 100 * Gst.MSECOND)
             except Exception as e:
                 logger.warning(f"try-pull-sample error: {e}")
                 time.sleep(0.1)
@@ -519,10 +525,10 @@ class VideoAIService:
     async def start(self):
         self.running = True
         self.start_time = time.time()
-        self.decoder_name = _select_decoder()
 
-        # Capture runs in a daemon thread (blocking GStreamer pull loop)
-        threading.Thread(target=self._capture_loop, daemon=True).start()
+        # Capture runs in a non-daemon thread (joined on shutdown for clean teardown)
+        self._cap_thread = threading.Thread(target=self._capture_loop, daemon=False, name="gst-capture")
+        self._cap_thread.start()
 
         # Inference + broadcast runs on the asyncio event loop
         asyncio.create_task(self.process_frames())
@@ -532,7 +538,10 @@ class VideoAIService:
 
     def stop(self):
         self.running = False
-        self._stop_pipeline()
+        if self._cap_thread is not None:
+            self._cap_thread.join(timeout=3.0)
+        with self._gst_lock:
+            self._stop_pipeline()
 
 
 # ===================================================================
