@@ -163,6 +163,17 @@ class VideoAIService:
         self._bus: Optional[Gst.Bus] = None
 
         # AI model
+        # Patch cv2 headless before ultralytics import — headless build has no
+        # GUI functions (imshow/imwrite/waitKey) but ultralytics copies them at
+        # import time.  Provide stubs so it doesn't crash.
+        import cv2
+        if not hasattr(cv2, 'imshow'):
+            cv2.imshow = lambda *a, **kw: None
+        if not hasattr(cv2, 'destroyAllWindows'):
+            cv2.destroyAllWindows = lambda *a, **kw: None
+        if not hasattr(cv2, 'waitKey'):
+            cv2.waitKey = lambda *a, **kw: 0
+
         logger.info(f"Loading YOLO model: {MODEL_PATH}")
         from ultralytics import YOLO
         self.model = YOLO(MODEL_PATH)
