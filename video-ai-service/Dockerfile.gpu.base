@@ -47,6 +47,9 @@ RUN pip3 install --no-cache-dir torch --index-url https://download.pytorch.org/w
 # Layer 2b: torchvision (~500 MB)
 RUN pip3 install --no-cache-dir torchvision --index-url https://download.pytorch.org/whl/cu121
 
-# Layer 3: ultralytics + opencv-headless + remaining deps (~few hundred MB)
+# Layer 3: ultralytics + remaining deps
+# Then force headless OpenCV last — ultralytics pulls opencv-python (non-headless)
+# which conflicts with GI/GStreamer, so we replace it with headless.
 RUN pip3 install --no-cache-dir -r requirements.txt \
+    && pip3 install --no-cache-dir --force-reinstall opencv-python-headless>=4.8.0 \
     && pip3 uninstall -y opencv-python opencv-contrib-python 2>/dev/null || true
