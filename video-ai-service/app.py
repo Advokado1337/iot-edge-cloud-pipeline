@@ -1,17 +1,17 @@
 """
-Video + AI Service  —  Option 1 (GI/GStreamer + TurboJPEG, no OpenCV)
-=====================================================================
+Video + AI Service  —  GStreamer subprocess + TurboJPEG + YOLO
+==============================================================
 Combines RTSP video ingestion and AI inference in a single service.
 
 Key design choices
 ------------------
-* **GStreamer (GI)** for RTSP capture — gives explicit control over
-  buffering / latency via leaky queues and ``appsink drop=true``.
-* **TurboJPEG** (with Pillow fallback) for JPEG encoding — fast and
-  avoids pulling in OpenCV which crashes when mixed with GI/GStreamer
-  in the same process.
-* **Ultralytics YOLO** for inference — works on raw numpy arrays,
-  does *not* require ``cv2`` at import time.
+* **GStreamer subprocess** for RTSP capture — ``gst-launch-1.0`` runs in
+  a separate process and pipes raw BGR frames to stdout via ``fdsink``.
+  This avoids the SIGABRT crash that occurs when GI/GStreamer Python
+  bindings are called from a background thread in a process that also
+  has torch/CUDA loaded.
+* **TurboJPEG** (with Pillow fallback) for JPEG encoding.
+* **Ultralytics YOLO** for inference on GPU.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import json
 import struct
 import time
 import threading
-import traceback
+import subprocess
 import logging
 from datetime import datetime
 from typing import Set, Optional
@@ -44,16 +44,6 @@ except Exception:
     _TURBOJPEG_BGR = None
 
 # ---------------------------------------------------------------------------
-# GStreamer (GI) — hard requirement for this build
-# ---------------------------------------------------------------------------
-import gi  # type: ignore
-gi.require_version('Gst', '1.0')
-gi.require_version('GstApp', '1.0')
-from gi.repository import Gst, GstApp, GLib  # type: ignore  # noqa: E402
-
-Gst.init(None)
-
-# ---------------------------------------------------------------------------
 # Configuration from environment
 # ---------------------------------------------------------------------------
 RTSP_URL        = os.environ.get('RTSP_URL', 'rtsp://iot-mediamtx:8554/drone')
@@ -65,8 +55,9 @@ JPEG_QUALITY    = int(os.environ.get('JPEG_QUALITY', '80'))
 WS_PORT         = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL    = int(os.environ.get('LOG_INTERVAL', '5'))
 RTSP_LATENCY_MS = int(os.environ.get('RTSP_LATENCY_MS', '0'))
-GST_PIPELINE    = os.environ.get('GST_PIPELINE', '').strip()
 GST_DECODER     = os.environ.get('GST_DECODER', '').strip()
+
+FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 3  # BGR
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -85,37 +76,46 @@ logger = logging.getLogger(__name__)
 def _select_decoder() -> str:
     """Return the best available GStreamer H.264 decoder element name."""
     if GST_DECODER:
-        logger.info(f"Using GST_DECODER override: {GST_DECODER}")
         return GST_DECODER
-
+    # Probe via gst-inspect (fast, no GI needed in-process)
     for name in ("nvh264dec", "vaapih264dec", "avdec_h264"):
-        if Gst.ElementFactory.find(name) is not None:
-            logger.info(f"Selected H.264 decoder: {name}")
-            return name
-
-    logger.warning("No H.264 decoder found via ElementFactory — defaulting to avdec_h264")
+        try:
+            ret = subprocess.run(
+                ["gst-inspect-1.0", name],
+                capture_output=True, timeout=5,
+            )
+            if ret.returncode == 0:
+                logger.info(f"Selected H.264 decoder: {name}")
+                return name
+        except Exception:
+            pass
+    logger.warning("No H.264 decoder probed — defaulting to avdec_h264")
     return "avdec_h264"
 
 
-def _build_pipeline() -> tuple[str, str]:
-    """Build the GStreamer pipeline string. Returns (pipeline_str, decoder_name)."""
-    if GST_PIPELINE:
-        logger.info("Using GST_PIPELINE env override")
-        return GST_PIPELINE, "custom"
-
-    decoder = _select_decoder()
-
-    pipe = (
-        f"rtspsrc location={RTSP_URL} latency={RTSP_LATENCY_MS} "
-        f"protocols=tcp drop-on-latency=true do-retransmission=false ! "
-        f"rtph264depay ! h264parse ! "
-        f"{decoder} ! "
-        f"videoconvert ! videoscale ! "
-        f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT} ! "
-        f"queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 ! "
-        f"appsink name=sink emit-signals=false sync=false max-buffers=1 drop=true"
-    )
-    return pipe, decoder
+def _build_gst_command(decoder: str) -> list[str]:
+    """Build a gst-launch-1.0 command that outputs raw BGR to stdout."""
+    return [
+        "gst-launch-1.0", "-q", "-e",
+        "rtspsrc",
+            f"location={RTSP_URL}",
+            f"latency={RTSP_LATENCY_MS}",
+            "protocols=tcp",
+            "drop-on-latency=true",
+            "do-retransmission=false",
+        "!", "rtph264depay",
+        "!", "h264parse",
+        "!", decoder,
+        "!", "videoconvert",
+        "!", "videoscale",
+        "!", f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT}",
+        "!", "queue",
+            "leaky=downstream",
+            "max-size-buffers=1",
+            "max-size-bytes=0",
+            "max-size-time=0",
+        "!", "fdsink", "fd=1",
+    ]
 
 
 def encode_jpeg(frame_bgr: np.ndarray) -> bytes:
@@ -139,7 +139,7 @@ def encode_jpeg(frame_bgr: np.ndarray) -> bytes:
 # Service
 # ===================================================================
 class VideoAIService:
-    """GStreamer capture -> YOLO inference -> WebSocket broadcast."""
+    """GStreamer subprocess capture -> YOLO inference -> WS broadcast."""
 
     def __init__(self):
         # WebSocket clients
@@ -158,17 +158,11 @@ class VideoAIService:
         self.latest_frame: Optional[np.ndarray] = None
         self.frame_lock = threading.Lock()
 
-        # GStreamer objects (set during _start_pipeline)
-        self._pipeline: Optional[Gst.Pipeline] = None
-        self._appsink = None
-        self._bus: Optional[Gst.Bus] = None
-        self._gst_lock = threading.Lock()   # protects pipeline teardown vs pull
+        # GStreamer subprocess
+        self._gst_proc: Optional[subprocess.Popen] = None
         self._cap_thread: Optional[threading.Thread] = None
 
         # AI model
-        # Patch cv2 headless before ultralytics import — headless build has no
-        # GUI functions (imshow/imwrite/waitKey) but ultralytics copies them at
-        # import time.  Provide stubs so it doesn't crash.
         import cv2
         if not hasattr(cv2, 'imshow'):
             cv2.imshow = lambda *a, **kw: None
@@ -187,187 +181,102 @@ class VideoAIService:
             logger.warning(f"GPU not available, using CPU: {e}")
 
     # ------------------------------------------------------------------
-    # GStreamer pipeline management
+    # GStreamer subprocess management
     # ------------------------------------------------------------------
-    def _start_pipeline(self) -> bool:
-        """Parse, configure & start the GStreamer pipeline."""
+    def _start_gst(self) -> bool:
+        """Launch gst-launch-1.0 subprocess piping raw BGR to stdout."""
         try:
-            pipeline_str, self.decoder_name = _build_pipeline()
-            logger.info(f"Pipeline: {pipeline_str}")
+            self.decoder_name = _select_decoder()
+            cmd = _build_gst_command(self.decoder_name)
+            logger.info(f"GStreamer command: {' '.join(cmd)}")
 
-            self._pipeline = Gst.parse_launch(pipeline_str)
-            self._bus = self._pipeline.get_bus()
-
-            self._appsink = self._pipeline.get_by_name('sink')
-            if self._appsink is None:
-                logger.error("appsink element not found in pipeline")
-                self._stop_pipeline()
-                return False
-
-            # Ensure pull-mode settings
-            self._appsink.set_property('emit-signals', False)
-            self._appsink.set_property('sync', False)
-            self._appsink.set_property('max-buffers', 1)
-            self._appsink.set_property('drop', True)
-
-            ret = self._pipeline.set_state(Gst.State.PLAYING)
-            if ret == Gst.StateChangeReturn.FAILURE:
-                logger.error("Pipeline failed to enter PLAYING state")
-                self._stop_pipeline()
-                return False
-
-            # Wait for preroll or error (10s timeout for RTSP negotiation)
-            msg = self._bus.timed_pop_filtered(
-                10 * Gst.SECOND,
-                Gst.MessageType.ASYNC_DONE | Gst.MessageType.ERROR,
+            self._gst_proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=FRAME_BYTES * 2,
             )
-            if msg is None:
-                logger.info("Pipeline preroll timed out (10s) — stream may not be active yet, continuing anyway")
-            elif msg.type == Gst.MessageType.ERROR:
-                err, debug = msg.parse_error()
-                logger.error(f"Pipeline error: {err.message}")
-                if debug:
-                    logger.debug(f"Pipeline debug: {debug}")
-                self._stop_pipeline()
-                return False
-            else:
-                logger.info("Pipeline preroll complete (ASYNC_DONE)")
-
-            logger.info("GStreamer pipeline PLAYING — capture loop will now pull frames")
+            logger.info(f"GStreamer subprocess started (pid={self._gst_proc.pid})")
             return True
 
         except Exception as e:
-            logger.error(f"_start_pipeline exception: {e}")
-            traceback.print_exc()
-            self._stop_pipeline()
+            logger.error(f"Failed to start GStreamer subprocess: {e}")
+            self._stop_gst()
             return False
 
-    def _stop_pipeline(self):
-        if self._pipeline is not None:
+    def _stop_gst(self):
+        """Kill the GStreamer subprocess if running."""
+        if self._gst_proc is not None:
             try:
-                self._pipeline.set_state(Gst.State.NULL)
+                self._gst_proc.kill()
+                self._gst_proc.wait(timeout=3)
             except Exception:
                 pass
-        self._pipeline = None
-        self._appsink = None
-        self._bus = None
+            # Log any stderr output
+            try:
+                stderr = self._gst_proc.stderr.read()
+                if stderr:
+                    logger.warning(f"GStreamer stderr: {stderr.decode(errors='replace')[-500:]}")
+            except Exception:
+                pass
+        self._gst_proc = None
 
     # ------------------------------------------------------------------
     # Capture thread
     # ------------------------------------------------------------------
     def _capture_loop(self):
         """
-        Pull frames from GStreamer appsink in a background thread.
-
-        Handles reconnection: if the pipeline dies or the RTSP source
-        disappears the loop tears it down, waits, and retries.
+        Read raw BGR frames from gst-launch-1.0 stdout in a background thread.
+        Handles reconnection if the subprocess dies.
         """
         RECONNECT_DELAY = 5
-        logged_caps = False
 
         while self.running:
-            # ---- ensure pipeline is up ----
-            if self._pipeline is None or self._appsink is None:
-                logged_caps = False
-                if not self._start_pipeline():
-                    logger.info(f"Retrying pipeline in {RECONNECT_DELAY}s ...")
+            # ---- ensure subprocess is up ----
+            if self._gst_proc is None:
+                if not self._start_gst():
+                    logger.info(f"Retrying GStreamer in {RECONNECT_DELAY}s ...")
                     time.sleep(RECONNECT_DELAY)
                     continue
 
-            # ---- check for async errors / EOS ----
-            if self._bus is not None:
-                msg = self._bus.timed_pop_filtered(
-                    0,
-                    Gst.MessageType.ERROR | Gst.MessageType.EOS,
-                )
-                if msg is not None:
-                    if msg.type == Gst.MessageType.ERROR:
-                        err, debug = msg.parse_error()
-                        logger.error(f"Runtime error: {err.message}")
-                        if debug:
-                            logger.debug(debug)
-                    else:
-                        logger.warning("EOS received")
-                    self._stop_pipeline()
-                    time.sleep(1)
-                    continue
-
-            # ---- pull a sample ----
+            # ---- read one frame (blocking, but in a thread) ----
             try:
-                with self._gst_lock:
-                    if self._appsink is None:
-                        break
-                    sample = self._appsink.emit("try-pull-sample", 100 * Gst.MSECOND)
+                data = self._gst_proc.stdout.read(FRAME_BYTES)
             except Exception as e:
-                logger.warning(f"try-pull-sample error: {e}")
-                time.sleep(0.1)
+                logger.warning(f"stdout read error: {e}")
+                self._stop_gst()
+                time.sleep(1)
                 continue
 
-            if sample is None:
-                if not hasattr(self, '_no_frame_logged'):
-                    self._no_frame_logged = time.time()
-                elif time.time() - self._no_frame_logged > 10:
-                    logger.warning("No frames received from appsink for 10s — is the RTSP stream active?")
-                    self._no_frame_logged = time.time()
+            if not data or len(data) < FRAME_BYTES:
+                # Subprocess died or stream ended
+                rc = self._gst_proc.poll()
+                if rc is not None:
+                    logger.warning(f"GStreamer subprocess exited (code={rc}) — reconnecting ...")
+                else:
+                    logger.warning("Incomplete frame read — reconnecting ...")
+                self._stop_gst()
+                time.sleep(RECONNECT_DELAY)
                 continue
 
+            # ---- first frame log ----
             if not hasattr(self, '_first_frame_logged'):
                 self._first_frame_logged = True
-                logger.info("First frame received from GStreamer appsink")
+                logger.info(
+                    f"First frame received ({FRAME_WIDTH}x{FRAME_HEIGHT} BGR, "
+                    f"{len(data)} bytes)"
+                )
 
-            # ---- extract numpy frame ----
-            try:
-                buf = sample.get_buffer()
-                caps = sample.get_caps()
+            # ---- convert to numpy ----
+            frame = np.frombuffer(data, dtype=np.uint8).reshape(
+                FRAME_HEIGHT, FRAME_WIDTH, 3
+            )
 
-                if not logged_caps:
-                    logger.info(f"First sample caps: {caps.to_string()}")
-                    logged_caps = True
+            with self.frame_lock:
+                self.latest_frame = frame
 
-                info = caps.get_structure(0)
-                fmt = info.get_value('format')
-                width = info.get_value('width')
-                height = info.get_value('height')
-
-                if fmt != 'BGR':
-                    if not logged_caps:
-                        logger.warning(f"Unexpected format from appsink: {fmt} (expected BGR) — caps={caps.to_string()}")
-                    continue
-
-                ok, map_info = buf.map(Gst.MapFlags.READ)
-                if not ok:
-                    continue
-
-                expected = int(height) * int(width) * 3
-                actual = map_info.size
-
-                if actual == expected:
-                    frame = np.ndarray(
-                        (height, width, 3), dtype=np.uint8, buffer=map_info.data
-                    ).copy()
-                elif actual > expected:
-                    # Stride padding — take only the valid columns
-                    row_stride = actual // int(height)
-                    stride_w = row_stride // 3
-                    frame = (
-                        np.ndarray((height, stride_w, 3), dtype=np.uint8, buffer=map_info.data)
-                        [:, :width, :]
-                        .copy()
-                    )
-                else:
-                    buf.unmap(map_info)
-                    logger.warning(f"Buffer too small: {actual} vs expected {expected}")
-                    continue
-
-                buf.unmap(map_info)
-
-                with self.frame_lock:
-                    self.latest_frame = frame
-
-            except Exception as e:
-                logger.warning(f"Frame extraction error: {e}")
-                time.sleep(0.05)
-
+        # Clean up on exit
+        self._stop_gst()
         logger.info("Capture loop exiting")
 
     # ------------------------------------------------------------------
@@ -501,7 +410,9 @@ class VideoAIService:
         return web.json_response({
             "status": "healthy",
             "service": "video-ai-service",
-            "video_connected": self._pipeline is not None,
+            "video_connected": (
+                self._gst_proc is not None and self._gst_proc.poll() is None
+            ),
             "fps": round(self.fps, 1),
             "clients": len(self.clients),
             "frames_processed": self.frame_count,
@@ -515,7 +426,7 @@ class VideoAIService:
             "uptime_seconds": int(time.time() - self.start_time),
             "model": MODEL_PATH,
             "rtsp_url": RTSP_URL,
-            "video_backend": "GStreamer-Native",
+            "video_backend": "GStreamer-subprocess",
             "gst_decoder": self.decoder_name,
         })
 
@@ -526,22 +437,23 @@ class VideoAIService:
         self.running = True
         self.start_time = time.time()
 
-        # Capture runs in a non-daemon thread (joined on shutdown for clean teardown)
-        self._cap_thread = threading.Thread(target=self._capture_loop, daemon=False, name="gst-capture")
+        # Capture runs in a background thread (reads from subprocess stdout)
+        self._cap_thread = threading.Thread(
+            target=self._capture_loop, daemon=False, name="gst-capture"
+        )
         self._cap_thread.start()
 
         # Inference + broadcast runs on the asyncio event loop
         asyncio.create_task(self.process_frames())
 
-        logger.info("Video backend: GStreamer-Native (no OpenCV)")
+        logger.info("Video backend: GStreamer-subprocess (no GI in-process)")
         logger.info("Service started — waiting for RTSP stream ...")
 
     def stop(self):
         self.running = False
         if self._cap_thread is not None:
-            self._cap_thread.join(timeout=3.0)
-        with self._gst_lock:
-            self._stop_pipeline()
+            self._cap_thread.join(timeout=5.0)
+        self._stop_gst()
 
 
 # ===================================================================
