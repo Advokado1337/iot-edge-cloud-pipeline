@@ -218,15 +218,19 @@ class VideoAIService:
                 10 * Gst.SECOND,
                 Gst.MessageType.ASYNC_DONE | Gst.MessageType.ERROR,
             )
-            if msg and msg.type == Gst.MessageType.ERROR:
+            if msg is None:
+                logger.info("Pipeline preroll timed out (10s) — stream may not be active yet, continuing anyway")
+            elif msg.type == Gst.MessageType.ERROR:
                 err, debug = msg.parse_error()
                 logger.error(f"Pipeline error: {err.message}")
                 if debug:
                     logger.debug(f"Pipeline debug: {debug}")
                 self._stop_pipeline()
                 return False
+            else:
+                logger.info("Pipeline preroll complete (ASYNC_DONE)")
 
-            logger.info("GStreamer pipeline PLAYING")
+            logger.info("GStreamer pipeline PLAYING — capture loop will now pull frames")
             return True
 
         except Exception as e:
@@ -294,7 +298,16 @@ class VideoAIService:
                 continue
 
             if sample is None:
+                if not hasattr(self, '_no_frame_logged'):
+                    self._no_frame_logged = time.time()
+                elif time.time() - self._no_frame_logged > 10:
+                    logger.warning("No frames received from appsink for 10s — is the RTSP stream active?")
+                    self._no_frame_logged = time.time()
                 continue
+
+            if not hasattr(self, '_first_frame_logged'):
+                self._first_frame_logged = True
+                logger.info("First frame received from GStreamer appsink")
 
             # ---- extract numpy frame ----
             try:
