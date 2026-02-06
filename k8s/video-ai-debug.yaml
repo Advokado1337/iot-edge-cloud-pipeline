@@ -10,7 +10,7 @@ spec:
   restartPolicy: Always
   containers:
     - name: debug
-      image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gstfix
+      image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
       imagePullPolicy: Always
       command: ["bash", "-lc", "sleep infinity"]
       env:
