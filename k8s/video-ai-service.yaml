@@ -42,16 +42,8 @@ spec:
               value: "5"
             - name: CUDA_VISIBLE_DEVICES
               value: "0"
-            - name: FORCE_OPENCV
+            - name: RTSP_LATENCY_MS
               value: "0"
-            - name: USE_GST_OPENCV
-              value: "0"
-            - name: OPENCV_GST_PIPELINE
-              value: "rtspsrc location=rtsp://iot-mediamtx:8554/drone protocols=tcp latency=0 ! rtph264depay ! h264parse ! avdec_h264 ! videoconvert ! video/x-raw,format=BGR ! appsink drop=true max-buffers=1 sync=false"
-            - name: DEBUG_GST_ONLY
-              value: "1"
-            - name: GST_DEBUG_SAMPLE_ONLY
-              value: "1"
           resources:
             requests:
               memory: "4Gi"

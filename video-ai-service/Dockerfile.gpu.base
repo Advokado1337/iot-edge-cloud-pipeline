@@ -1,5 +1,5 @@
-# Video + AI Service Base Image (GPU)
-# ===================================
+# Video + AI Service Base Image (GPU)  —  Option 1 (no OpenCV)
+# ==============================================================
 # Heavy dependencies are installed here once to keep app rebuilds fast.
 #
 # Build (one-time or when requirements/system deps change):
@@ -7,14 +7,16 @@
 
 FROM nvidia/cuda:12.1.0-runtime-ubuntu22.04
 
-# Prevent interactive prompts during build
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
+# System dependencies:
+#  - python3-gi + gir1.2-*       = GStreamer Python bindings (GI)
+#  - gstreamer1.0-*              = GStreamer runtime + plugins
+#  - libturbojpeg0-dev            = C library for PyTurboJPEG
+#  - NO python3-opencv / cv2     = avoids native crash with GI
+RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-pip \
-    python3-opencv \
     python3-gi \
     gstreamer1.0-tools \
     gstreamer1.0-plugins-base \
@@ -26,20 +28,16 @@ RUN apt-get update && apt-get install -y \
     gir1.2-gst-plugins-base-1.0 \
     libgstreamer1.0-dev \
     libgstreamer-plugins-base1.0-dev \
+    libturbojpeg0-dev \
     libgl1-mesa-glx \
     libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender-dev \
-    ffmpeg \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Set working directory
 WORKDIR /app
 
-# Copy requirements first (for Docker layer caching)
 COPY requirements.txt .
 
-# Install Python dependencies
+# Install Python deps and ensure no OpenCV sneaks in
 RUN pip3 install --no-cache-dir -r requirements.txt \
-    && pip3 uninstall -y opencv-python opencv-python-headless || true
+    && pip3 uninstall -y opencv-python opencv-python-headless opencv-contrib-python 2>/dev/null || true

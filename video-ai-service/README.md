@@ -41,6 +41,20 @@ Environment variables:
 | `JPEG_QUALITY` | `80`                             | JPEG quality (1-100)        |
 | `WS_PORT`      | `8080`                           | WebSocket server port       |
 | `LOG_INTERVAL` | `5`                              | Logging interval in seconds |
+| `RTSP_LATENCY_MS` | `0`                          | `rtspsrc` latency in ms     |
+| `GST_DECODER`  | (auto)                           | Override decoder element (e.g. `avdec_h264`) |
+| `FORCE_OPENCV` | `0`                              | Force OpenCV capture backend |
+| `USE_GST_OPENCV` | `0`                            | Use OpenCV GStreamer backend (`CAP_GSTREAMER`) |
+| `OPENCV_GST_PIPELINE` | (auto)                     | Full pipeline override for OpenCV-GStreamer |
+| `DEBUG_GST_ONLY` | `0`                            | Skip YOLO + WS, run capture-only |
+| `GST_DEBUG_SAMPLE_ONLY` | `0`                      | Pull samples but skip buffer mapping |
+
+### Important: OpenCV + GI/GStreamer
+
+In this container environment, importing `cv2` and GI/GStreamer in the same process has been observed to crash with a native abort. The service avoids this by only importing one backend per process:
+
+- **GI/GStreamer backend**: set `FORCE_OPENCV=0` (default). Ensure nothing else imports `cv2` (e.g. via other libraries).
+- **OpenCV backend**: set `FORCE_OPENCV=1`. For low-latency RTSP, also set `USE_GST_OPENCV=1` and provide an `OPENCV_GST_PIPELINE` with `queue leaky=downstream` + `appsink drop=true`.
 
 ## Endpoints
 

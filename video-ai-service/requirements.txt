@@ -1,5 +1,6 @@
 # Video + AI Service Dependencies
 # ================================
+# Option 1: GI/GStreamer + TurboJPEG (no OpenCV in process)
 
 # Web server with WebSocket support
 aiohttp>=3.9.0
@@ -8,12 +9,13 @@ aiohttp>=3.9.0
 ultralytics>=8.0.0
 numpy<2.0.0
 
-# Image processing
+# Image processing (Pillow is the JPEG fallback; TurboJPEG is preferred)
 Pillow>=10.2.0
+PyTurboJPEG>=1.7.0
 
-# GStreamer Python bindings (optional - for hardware decode)
-# Install via: apt-get install python3-gi gstreamer1.0-plugins-bad gstreamer1.0-plugins-good
-# PyGObject>=3.42.0  # Uncomment if installing via pip
+# GStreamer Python bindings — installed via apt, not pip:
+#   apt-get install python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
+#     gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
 
 # CUDA support (automatically handled by ultralytics)
 # torch  # Installed by ultralytics
