@@ -66,6 +66,13 @@ kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8889:8889 -->
 ffmpeg -f dshow -i "video=USB2.0 HD UVC WebCam" -r 15 -s 640x360 -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp "rtsp://localhost:8554/drone"
 ```
 
+# Camera 1.1 16 buffer 30fps
+
+```powershell
+ffmpeg -f dshow -rtbufsize 16M -i "video=USB2.0 HD UVC WebCam" -vf "scale=640:360,fps=30" -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp "rtsp://127.0.0.1:8554/drone"
+
+```
+
 # Camera 2 — PowerShell, explicit ffmpeg path
 
 ```powershell

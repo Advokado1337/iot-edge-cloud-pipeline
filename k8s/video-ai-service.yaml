@@ -45,9 +45,9 @@ spec:
             - name: RTSP_LATENCY_MS
               value: "0"
             - name: PYTHONFAULTHANDLER
-              value: "1"
+              value: "0"
             - name: GST_DEBUG
-              value: "2"
+              value: "0"
             - name: G_SLICE
               value: "always-malloc"
           resources:
