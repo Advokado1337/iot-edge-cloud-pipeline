@@ -48,6 +48,8 @@ except Exception:
 # ---------------------------------------------------------------------------
 RTSP_URL        = os.environ.get('RTSP_URL', 'rtsp://iot-mediamtx:8554/drone')
 MODEL_PATH      = os.environ.get('MODEL_PATH', 'yolov5nu.pt')
+MODEL_CONF      = float(os.environ.get('MODEL_CONF', '0.25'))
+YOLO_CLASSES    = os.environ.get('YOLO_CLASSES', '').strip()   # comma-separated, for YOLO-World
 TARGET_FPS      = int(os.environ.get('TARGET_FPS', '15'))
 FRAME_WIDTH     = int(os.environ.get('FRAME_WIDTH', '640'))
 FRAME_HEIGHT    = int(os.environ.get('FRAME_HEIGHT', '360'))
@@ -180,6 +182,36 @@ class VideoAIService:
         except Exception as e:
             logger.warning(f"GPU not available, using CPU: {e}")
 
+        # Detect task from model metadata
+        self.model_task = self._detect_task()
+        logger.info(f"Model task: {self.model_task}")
+
+        # YOLO-World: apply custom class prompts
+        if YOLO_CLASSES and hasattr(self.model, 'set_classes'):
+            classes = [c.strip() for c in YOLO_CLASSES.split(',') if c.strip()]
+            self.model.set_classes(classes)
+            logger.info(f"YOLO-World classes set: {classes}")
+
+    def _detect_task(self) -> str:
+        """Detect the model's task type from its filename or metadata."""
+        # Ultralytics stores task in model.task for most models
+        task = getattr(self.model, 'task', None)
+        if task:
+            return task  # 'detect', 'segment', 'pose', 'classify', 'obb'
+        # Fallback: guess from filename
+        name = MODEL_PATH.lower()
+        if '-seg' in name:
+            return 'segment'
+        if '-pose' in name:
+            return 'pose'
+        if '-cls' in name:
+            return 'classify'
+        if '-obb' in name:
+            return 'obb'
+        if 'world' in name:
+            return 'detect'  # YOLO-World is a detector
+        return 'detect'
+
     # ------------------------------------------------------------------
     # GStreamer subprocess management
     # ------------------------------------------------------------------
@@ -299,23 +331,10 @@ class VideoAIService:
 
             # ---- inference ----
             t0 = time.time()
-            results = self.model(frame, verbose=False)
+            results = self.model(frame, verbose=False, conf=MODEL_CONF)
             inference_ms = (time.time() - t0) * 1000
 
-            detections = []
-            labels: list[str] = []
-            for result in results:
-                for box in result.boxes:
-                    cls_id = int(box.cls[0])
-                    conf = float(box.conf[0])
-                    xyxy = box.xyxy[0].tolist()
-                    name = result.names[cls_id]
-                    detections.append({
-                        "label": name,
-                        "confidence": round(conf, 3),
-                        "bbox": [round(c, 1) for c in xyxy],
-                    })
-                    labels.append(name)
+            ai_data = self._parse_results(results)
 
             # ---- JPEG encode ----
             t1 = time.time()
@@ -325,14 +344,12 @@ class VideoAIService:
             # ---- build JSON payload ----
             ai_result = {
                 "type": "ai_result",
+                "task": self.model_task,
+                "modelPath": MODEL_PATH,
                 "inferenceMs": round(inference_ms, 1),
-                "aiResult": {
-                    "detection": {
-                        "objects_detected": list(set(labels)),
-                        "count": len(detections),
-                        "detections": detections,
-                    }
-                },
+                "frameWidth": FRAME_WIDTH,
+                "frameHeight": FRAME_HEIGHT,
+                "aiResult": ai_data,
                 "timestamp": datetime.now().isoformat(),
             }
 
@@ -347,19 +364,150 @@ class VideoAIService:
 
             if now - self.last_log_time >= LOG_INTERVAL:
                 total_ms = (now - loop_start) * 1000
+                summary = self._log_summary(ai_data)
                 logger.info(
                     f"FPS: {self.fps:.1f} | "
                     f"Inference: {inference_ms:.1f}ms | "
                     f"Encode: {encode_ms:.1f}ms | "
                     f"Total: {total_ms:.1f}ms | "
                     f"Clients: {len(self.clients)} | "
-                    f"Detections: {labels}"
+                    f"Task: {self.model_task} | "
+                    f"{summary}"
                 )
                 self.last_log_time = now
 
             elapsed = time.time() - loop_start
             if elapsed < frame_interval:
                 await asyncio.sleep(frame_interval - elapsed)
+
+    # ------------------------------------------------------------------
+    # Result parsing — handles all Ultralytics YOLO task types
+    # ------------------------------------------------------------------
+    def _parse_results(self, results) -> dict:
+        """Parse Ultralytics results into a standardized dict.
+
+        Returns a dict with keys depending on the task:
+          detect/obb : {"detections": [...], "count": N, "labels": [...]}
+          segment    : {"detections": [...], "count": N, "labels": [...]}
+                       each detection also has "mask" (polygon points)
+          pose       : {"detections": [...], "count": N, "labels": [...]}
+                       each detection also has "keypoints" [...]
+          classify   : {"classifications": [{label, confidence},...]}
+        """
+        data: dict = {}
+        if not results:
+            return data
+
+        result = results[0]  # single-frame inference
+        names = result.names or {}
+
+        # ---- DETECTION (incl. YOLO-World) ----
+        if self.model_task in ('detect',) and result.boxes is not None and len(result.boxes):
+            detections = []
+            for box in result.boxes:
+                cls_id = int(box.cls[0])
+                conf = float(box.conf[0])
+                xyxy = box.xyxy[0].tolist()
+                detections.append({
+                    "label": names.get(cls_id, str(cls_id)),
+                    "confidence": round(conf, 3),
+                    "bbox": [round(c, 1) for c in xyxy],
+                })
+            labels = list({d["label"] for d in detections})
+            data = {"detections": detections, "count": len(detections), "labels": labels}
+
+        # ---- SEGMENTATION ----
+        elif self.model_task == 'segment':
+            detections = []
+            masks_xy = result.masks.xy if result.masks is not None else []
+            boxes = result.boxes if result.boxes is not None else []
+            for i, box in enumerate(boxes):
+                cls_id = int(box.cls[0])
+                conf = float(box.conf[0])
+                xyxy = box.xyxy[0].tolist()
+                det: dict = {
+                    "label": names.get(cls_id, str(cls_id)),
+                    "confidence": round(conf, 3),
+                    "bbox": [round(c, 1) for c in xyxy],
+                }
+                # Add mask polygon if available
+                if i < len(masks_xy):
+                    poly = masks_xy[i]
+                    # Downsample polygon to max 50 points for WS bandwidth
+                    pts = poly.tolist() if hasattr(poly, 'tolist') else list(poly)
+                    if len(pts) > 50:
+                        step = max(1, len(pts) // 50)
+                        pts = pts[::step]
+                    det["mask"] = [[round(p[0], 1), round(p[1], 1)] for p in pts]
+                detections.append(det)
+            labels = list({d["label"] for d in detections})
+            data = {"detections": detections, "count": len(detections), "labels": labels}
+
+        # ---- POSE ----
+        elif self.model_task == 'pose':
+            detections = []
+            kpts = result.keypoints  # Keypoints object
+            boxes = result.boxes if result.boxes is not None else []
+            for i, box in enumerate(boxes):
+                cls_id = int(box.cls[0])
+                conf = float(box.conf[0])
+                xyxy = box.xyxy[0].tolist()
+                det: dict = {
+                    "label": names.get(cls_id, str(cls_id)),
+                    "confidence": round(conf, 3),
+                    "bbox": [round(c, 1) for c in xyxy],
+                }
+                if kpts is not None and i < len(kpts.data):
+                    # kpts.data[i] shape: [17, 3] for COCO (x, y, conf)
+                    kp = kpts.data[i].tolist()
+                    det["keypoints"] = [
+                        [round(p[0], 1), round(p[1], 1), round(p[2], 3)]
+                        for p in kp
+                    ]
+                detections.append(det)
+            labels = list({d["label"] for d in detections})
+            data = {"detections": detections, "count": len(detections), "labels": labels}
+
+        # ---- CLASSIFICATION ----
+        elif self.model_task == 'classify':
+            probs = result.probs
+            if probs is not None:
+                top5_idx = probs.top5
+                top5_conf = probs.top5conf.tolist()
+                classifications = []
+                for idx, conf in zip(top5_idx, top5_conf):
+                    classifications.append({
+                        "label": names.get(idx, str(idx)),
+                        "confidence": round(conf, 3),
+                    })
+                data = {"classifications": classifications}
+
+        # ---- OBB (Oriented Bounding Boxes) ----
+        elif self.model_task == 'obb' and result.obb is not None and len(result.obb):
+            detections = []
+            for obb in result.obb:
+                cls_id = int(obb.cls[0])
+                conf = float(obb.conf[0])
+                # obb.xyxyxyxy gives 4 corner points [4, 2]
+                corners = obb.xyxyxyxy[0].tolist()
+                detections.append({
+                    "label": names.get(cls_id, str(cls_id)),
+                    "confidence": round(conf, 3),
+                    "corners": [[round(c[0], 1), round(c[1], 1)] for c in corners],
+                })
+            labels = list({d["label"] for d in detections})
+            data = {"detections": detections, "count": len(detections), "labels": labels}
+
+        return data
+
+    def _log_summary(self, ai_data: dict) -> str:
+        """Generate a concise log string from parsed AI results."""
+        if "classifications" in ai_data:
+            top = ai_data["classifications"][:3]
+            return "Classes: " + ", ".join(f"{c['label']}({c['confidence']:.0%})" for c in top)
+        labels = ai_data.get("labels", [])
+        count = ai_data.get("count", 0)
+        return f"Detections({count}): {labels}"
 
     # ------------------------------------------------------------------
     # WebSocket broadcast

@@ -181,7 +181,8 @@
         <div class="card video-section">
             <h2>
                 <span class="status-indicator" id="videoStatus"></span>
-                Video Stream & AI Detection
+                Video Stream & AI
+                <span id="modelInfo" style="font-size: 12px; color: #94a3b8; font-weight: normal; margin-left: 8px;"></span>
             </h2>
             
             <div class="video-container">
@@ -205,7 +206,7 @@
                 </div>
             </div>
 
-            <h3 style="color: #60a5fa; font-size: 16px; margin-bottom: 10px;">AI Detections</h3>
+            <h3 style="color: #60a5fa; font-size: 16px; margin-bottom: 10px;" id="aiSectionTitle">AI Results</h3>
             <div class="detections" id="detections">
                 <span class="no-data">No objects detected</span>
             </div>
@@ -266,7 +267,10 @@
 
         // State
         let stickyDetections = new Map();
-        let currentBoundingBoxes = [];
+        let currentOverlays = [];    // unified overlay data from AI result
+        let currentTask = 'detect';  // task type from server
+        let currentFrameW = 640;     // frame dimensions from server
+        let currentFrameH = 360;
         let ws = null;
         let wsConnected = false;
         let frameCount = 0;
@@ -274,43 +278,178 @@
         let fpsFrameCount = 0;
         let lastInferenceMs = 0;
 
-        // ==================== Bounding Box Drawing ====================
-        
-        function drawBoundingBoxes() {
+        // COCO pose skeleton: pairs of keypoint indices to connect
+        const POSE_SKELETON = [
+            [15,13],[13,11],[16,14],[14,12],[11,12],  // legs
+            [5,11],[6,12],                             // torso
+            [5,6],                                     // shoulders
+            [5,7],[7,9],[6,8],[8,10],                  // arms
+            [1,2],[0,1],[0,2],[1,3],[2,4],             // face
+        ];
+        const POSE_COLORS = ['#ff0000','#ff4400','#ff8800','#ffcc00','#ccff00',
+                             '#88ff00','#00ff00','#00ff88','#00ffcc','#00ccff',
+                             '#0088ff','#0044ff','#0000ff','#4400ff','#8800ff',
+                             '#cc00ff','#ff00cc'];
+
+        // ==================== Canvas Overlay Drawing ====================
+
+        function drawOverlays() {
             const canvas = document.getElementById('bboxCanvas');
             const img = document.getElementById('videoFeed');
             const ctx = canvas.getContext('2d');
-            
+
             canvas.width = img.clientWidth;
             canvas.height = img.clientHeight;
-            
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            
-            if (currentBoundingBoxes.length === 0) return;
-            
-            // Scale from 640x360 to display size
-            const scaleX = canvas.width / 640;
-            const scaleY = canvas.height / 360;
-            
-            currentBoundingBoxes.forEach(det => {
+
+            if (!currentOverlays || currentOverlays.length === 0) return;
+
+            const scaleX = canvas.width / currentFrameW;
+            const scaleY = canvas.height / currentFrameH;
+
+            switch (currentTask) {
+                case 'detect':
+                    drawDetections(ctx, scaleX, scaleY);
+                    break;
+                case 'segment':
+                    drawSegmentations(ctx, scaleX, scaleY);
+                    break;
+                case 'pose':
+                    drawPoses(ctx, scaleX, scaleY);
+                    break;
+                case 'obb':
+                    drawOBBs(ctx, scaleX, scaleY);
+                    break;
+                // classify has no canvas drawing
+            }
+        }
+
+        function drawDetections(ctx, scaleX, scaleY) {
+            currentOverlays.forEach(det => {
+                if (!det.bbox) return;
                 const [x1, y1, x2, y2] = det.bbox;
-                const x = x1 * scaleX;
-                const y = y1 * scaleY;
-                const width = (x2 - x1) * scaleX;
-                const height = (y2 - y1) * scaleY;
-                
+                const x = x1 * scaleX, y = y1 * scaleY;
+                const w = (x2 - x1) * scaleX, h = (y2 - y1) * scaleY;
+
                 ctx.strokeStyle = '#00ff00';
                 ctx.lineWidth = 2;
-                ctx.strokeRect(x, y, width, height);
-                
+                ctx.strokeRect(x, y, w, h);
+
                 const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
                 ctx.font = '14px Arial';
-                const textWidth = ctx.measureText(label).width;
+                const tw = ctx.measureText(label).width;
                 ctx.fillStyle = '#00ff00';
-                ctx.fillRect(x, y - 20, textWidth + 8, 20);
-                
+                ctx.fillRect(x, y - 20, tw + 8, 20);
                 ctx.fillStyle = '#000';
                 ctx.fillText(label, x + 4, y - 5);
+            });
+        }
+
+        function drawSegmentations(ctx, scaleX, scaleY) {
+            const colors = ['#00ff00','#ff00ff','#00ffff','#ffff00','#ff8800','#8800ff'];
+            currentOverlays.forEach((det, idx) => {
+                const color = colors[idx % colors.length];
+
+                // Draw mask polygon
+                if (det.mask && det.mask.length > 2) {
+                    ctx.beginPath();
+                    ctx.moveTo(det.mask[0][0] * scaleX, det.mask[0][1] * scaleY);
+                    for (let i = 1; i < det.mask.length; i++) {
+                        ctx.lineTo(det.mask[i][0] * scaleX, det.mask[i][1] * scaleY);
+                    }
+                    ctx.closePath();
+                    ctx.fillStyle = color + '40'; // 25% opacity
+                    ctx.fill();
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+
+                // Draw bbox + label
+                if (det.bbox) {
+                    const [x1, y1, x2, y2] = det.bbox;
+                    const x = x1 * scaleX, y = y1 * scaleY;
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(x, y, (x2 - x1) * scaleX, (y2 - y1) * scaleY);
+
+                    const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
+                    ctx.font = '13px Arial';
+                    const tw = ctx.measureText(label).width;
+                    ctx.fillStyle = color;
+                    ctx.fillRect(x, y - 18, tw + 6, 18);
+                    ctx.fillStyle = '#000';
+                    ctx.fillText(label, x + 3, y - 4);
+                }
+            });
+        }
+
+        function drawPoses(ctx, scaleX, scaleY) {
+            currentOverlays.forEach((det, personIdx) => {
+                // Draw bbox
+                if (det.bbox) {
+                    const [x1, y1, x2, y2] = det.bbox;
+                    ctx.strokeStyle = '#00ff00';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(x1 * scaleX, y1 * scaleY,
+                                   (x2 - x1) * scaleX, (y2 - y1) * scaleY);
+                }
+
+                if (!det.keypoints) return;
+                const kps = det.keypoints; // [[x,y,conf], ...]
+
+                // Draw skeleton lines
+                POSE_SKELETON.forEach(([a, b], i) => {
+                    if (a >= kps.length || b >= kps.length) return;
+                    const [ax, ay, ac] = kps[a];
+                    const [bx, by, bc] = kps[b];
+                    if (ac < 0.3 || bc < 0.3) return; // skip low-confidence
+                    ctx.beginPath();
+                    ctx.moveTo(ax * scaleX, ay * scaleY);
+                    ctx.lineTo(bx * scaleX, by * scaleY);
+                    ctx.strokeStyle = POSE_COLORS[i % POSE_COLORS.length];
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                });
+
+                // Draw keypoint dots
+                kps.forEach(([x, y, conf], i) => {
+                    if (conf < 0.3) return;
+                    ctx.beginPath();
+                    ctx.arc(x * scaleX, y * scaleY, 4, 0, 2 * Math.PI);
+                    ctx.fillStyle = POSE_COLORS[i % POSE_COLORS.length];
+                    ctx.fill();
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                });
+            });
+        }
+
+        function drawOBBs(ctx, scaleX, scaleY) {
+            currentOverlays.forEach(det => {
+                if (!det.corners || det.corners.length < 4) return;
+                const pts = det.corners;
+
+                ctx.beginPath();
+                ctx.moveTo(pts[0][0] * scaleX, pts[0][1] * scaleY);
+                for (let i = 1; i < pts.length; i++) {
+                    ctx.lineTo(pts[i][0] * scaleX, pts[i][1] * scaleY);
+                }
+                ctx.closePath();
+                ctx.strokeStyle = '#00ff00';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Label at first corner
+                const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
+                ctx.font = '13px Arial';
+                const tw = ctx.measureText(label).width;
+                const lx = pts[0][0] * scaleX, ly = pts[0][1] * scaleY;
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(lx, ly - 18, tw + 6, 18);
+                ctx.fillStyle = '#000';
+                ctx.fillText(label, lx + 3, ly - 4);
             });
         }
 
@@ -367,7 +506,7 @@
             img.style.display = 'block';
             document.getElementById('noVideo').style.display = 'none';
             
-            img.onload = () => drawBoundingBoxes();
+            img.onload = () => drawOverlays();
             
             // Update FPS counter
             frameCount++;
@@ -401,39 +540,64 @@
         function handleAiResult(data) {
             const container = document.getElementById('detections');
             const now = Date.now();
-            
+
             lastInferenceMs = data.inferenceMs || 0;
             document.getElementById('latency').textContent = lastInferenceMs + 'ms';
-            
-            if (data.aiResult) {
-                const aiData = typeof data.aiResult === 'string' 
-                    ? JSON.parse(data.aiResult) 
-                    : data.aiResult;
-                    
-                if (aiData.detection && aiData.detection.detections) {
-                    currentBoundingBoxes = aiData.detection.detections;
-                    drawBoundingBoxes();
-                    
-                    aiData.detection.detections.forEach(det => {
-                        stickyDetections.set(det.label, {
-                            confidence: det.confidence,
-                            timestamp: now,
-                            count: (stickyDetections.get(det.label)?.count || 0) + 1
-                        });
-                    });
+
+            // Update task + frame dimensions from server
+            if (data.task) currentTask = data.task;
+            if (data.frameWidth) currentFrameW = data.frameWidth;
+            if (data.frameHeight) currentFrameH = data.frameHeight;
+
+            // Show model info
+            const taskLabels = {detect:'Detection', segment:'Segmentation', pose:'Pose', classify:'Classification', obb:'OBB'};
+            const modelName = (data.modelPath || '').split('/').pop();
+            document.getElementById('modelInfo').textContent =
+                `[${taskLabels[currentTask] || currentTask}] ${modelName}`;
+            document.getElementById('aiSectionTitle').textContent =
+                `AI ${taskLabels[currentTask] || 'Results'}`;
+
+            const aiData = data.aiResult || {};
+
+            if (currentTask === 'classify') {
+                // Classification: no overlays, show class list
+                currentOverlays = [];
+                drawOverlays();
+                if (aiData.classifications && aiData.classifications.length > 0) {
+                    container.innerHTML = aiData.classifications
+                        .map(c => `<span class="detection-tag" style="background:#60a5fa">
+                            ${c.label} (${(c.confidence * 100).toFixed(0)}%)
+                        </span>`).join('');
                 } else {
-                    currentBoundingBoxes = [];
-                    drawBoundingBoxes();
+                    container.innerHTML = '<span style="color: #64748b; font-style: italic;">No classification</span>';
                 }
+                return;
             }
-            
+
+            // Detection / Segmentation / Pose / OBB
+            if (aiData.detections && aiData.detections.length > 0) {
+                currentOverlays = aiData.detections;
+                drawOverlays();
+
+                aiData.detections.forEach(det => {
+                    stickyDetections.set(det.label, {
+                        confidence: det.confidence,
+                        timestamp: now,
+                        count: (stickyDetections.get(det.label)?.count || 0) + 1
+                    });
+                });
+            } else {
+                currentOverlays = [];
+                drawOverlays();
+            }
+
             // Clean old detections
             for (let [label, info] of stickyDetections.entries()) {
                 if (now - info.timestamp > DETECTION_STICKY_MS) {
                     stickyDetections.delete(label);
                 }
             }
-            
+
             displayDetections(container, now);
         }
         
@@ -516,7 +680,7 @@
 
         // Redraw boxes when window resizes
         window.addEventListener('resize', () => {
-            requestAnimationFrame(drawBoundingBoxes);
+            requestAnimationFrame(drawOverlays);
         });
         
         // Start WebSocket connection

@@ -13,8 +13,8 @@ WORKDIR /app
 # Copy application code
 COPY app.py .
 
-# Copy YOLO model (if present locally, otherwise it will download on first run)
-COPY yolov5nu.pt* ./
+# Copy any YOLO model files present (if none, Ultralytics auto-downloads on first run)
+COPY *.pt ./
 
 # Expose WebSocket port
 EXPOSE 8080

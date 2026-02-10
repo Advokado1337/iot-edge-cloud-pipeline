@@ -27,7 +27,11 @@ spec:
             - name: RTSP_URL
               value: "rtsp://iot-mediamtx:8554/drone"
             - name: MODEL_PATH
-              value: "yolov5nu.pt"
+              value: "yolov8s-world.pt"
+            - name: MODEL_CONF
+              value: "0.25"
+            - name: YOLO_CLASSES
+              value: "person,car,fire,phone,mug"
             - name: TARGET_FPS
               value: "30"
             - name: FRAME_WIDTH
