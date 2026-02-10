@@ -7,10 +7,9 @@
 ARG BASE_IMAGE=registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu3
 FROM ${BASE_IMAGE}
 
-# git is needed by ultralytics CLIP (YOLO-World set_classes)
-RUN apt-get update && apt-get install -y --no-install-recommends git \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --no-cache-dir git+https://github.com/ultralytics/CLIP.git
+# openai-clip provides the 'clip' module needed by YOLO-World set_classes()
+# (ultralytics' own CLIP git repo has broken packaging — installs as UNKNOWN)
+RUN pip3 install --no-cache-dir openai-clip
 
 # Set working directory (base already sets /app, but keep explicit)
 WORKDIR /app
