@@ -29,7 +29,7 @@ spec:
             - name: MODEL_PATH
               value: "yolov8s-world.pt"
             - name: MODEL_CONF
-              value: "0.25"
+              value: "0.5"
             - name: YOLO_CLASSES
               value: "person,car,fire,phone,mug"
             - name: TARGET_FPS
