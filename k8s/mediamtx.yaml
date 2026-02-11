@@ -92,7 +92,6 @@ spec:
               subPath: mediamtx.yml
 
           resources:
-            # iceguard policy: requests.memory must equal limits.memory
             requests:
               cpu: "100m"
               memory: "512Mi"
