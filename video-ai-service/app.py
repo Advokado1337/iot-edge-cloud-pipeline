@@ -49,6 +49,7 @@ except Exception:
 RTSP_URL        = os.environ.get('RTSP_URL', 'rtsp://iot-mediamtx:8554/drone')
 MODEL_PATH      = os.environ.get('MODEL_PATH', 'yolov5nu.pt')
 MODEL_CONF      = float(os.environ.get('MODEL_CONF', '0.25'))
+MODEL_MAX_DET   = int(os.environ.get('MODEL_MAX_DET', '20'))
 YOLO_CLASSES    = os.environ.get('YOLO_CLASSES', '').strip()   # comma-separated, for YOLO-World
 TARGET_FPS      = int(os.environ.get('TARGET_FPS', '15'))
 FRAME_WIDTH     = int(os.environ.get('FRAME_WIDTH', '640'))
@@ -156,8 +157,14 @@ class VideoAIService:
         self.start_time = time.time()
         self.decoder_name = "unknown"
 
+        # Frame drop tracking
+        self.frames_read = 0       # total frames received from GStreamer
+        self.frames_processed = 0  # total frames that entered inference
+
         # Latest frame (protected by lock)
         self.latest_frame: Optional[np.ndarray] = None
+        self.latest_frame_time: float = 0.0      # when frame was captured
+        self.latest_pipe_wait_ms: float = 0.0     # how long the blocking pipe read took
         self.frame_lock = threading.Lock()
 
         # GStreamer subprocess
@@ -273,7 +280,9 @@ class VideoAIService:
 
             # ---- read one frame (blocking, but in a thread) ----
             try:
+                t_read_start = time.time()
                 data = self._gst_proc.stdout.read(FRAME_BYTES)
+                pipe_wait_ms = (time.time() - t_read_start) * 1000
             except Exception as e:
                 logger.warning(f"stdout read error: {e}")
                 self._stop_gst()
@@ -304,8 +313,12 @@ class VideoAIService:
                 FRAME_HEIGHT, FRAME_WIDTH, 3
             )
 
+            self.frames_read += 1
+
             with self.frame_lock:
                 self.latest_frame = frame
+                self.latest_frame_time = time.time()
+                self.latest_pipe_wait_ms = pipe_wait_ms
 
         # Clean up on exit
         self._stop_gst()
@@ -323,23 +336,53 @@ class VideoAIService:
 
             with self.frame_lock:
                 frame = self.latest_frame
+                frame_time = self.latest_frame_time
+                pipe_wait_ms = self.latest_pipe_wait_ms
                 self.latest_frame = None
 
             if frame is None:
                 await asyncio.sleep(0.01)
                 continue
 
+            self.frames_processed += 1
+
+            # ---- queue age: time frame sat waiting for inference ----
+            queue_ms = (loop_start - frame_time) * 1000 if frame_time else 0.0
+
             # ---- inference ----
             t0 = time.time()
-            results = self.model(frame, verbose=False, conf=MODEL_CONF)
+            results = self.model(frame, verbose=False, conf=MODEL_CONF, max_det=MODEL_MAX_DET)
             inference_ms = (time.time() - t0) * 1000
 
+            # ---- parse results ----
+            t1 = time.time()
             ai_data = self._parse_results(results)
+            parse_ms = (time.time() - t1) * 1000
 
             # ---- JPEG encode ----
-            t1 = time.time()
+            t2 = time.time()
             jpeg_bytes = encode_jpeg(frame)
-            encode_ms = (time.time() - t1) * 1000
+            encode_ms = (time.time() - t2) * 1000
+
+            # ---- total processing (before broadcast) ----
+            process_ms = (time.time() - loop_start) * 1000
+
+            # ---- absolute timestamps (epoch ms) for end-to-end analysis ----
+            capture_ts_ms = round(frame_time * 1000, 1) if frame_time else 0.0
+            send_ts_ms = round(time.time() * 1000, 1)
+
+            # ---- build timing breakdown ----
+            timing = {
+                "pipeWaitMs":  round(pipe_wait_ms, 1),
+                "queueMs":     round(queue_ms, 1),
+                "inferenceMs": round(inference_ms, 1),
+                "parseMs":     round(parse_ms, 2),
+                "encodeMs":    round(encode_ms, 1),
+                "processMs":   round(process_ms, 1),
+                "captureTsMs": capture_ts_ms,
+                "sendTsMs":    send_ts_ms,
+                # broadcastMs added after broadcast
+            }
 
             # ---- build JSON payload ----
             ai_result = {
@@ -350,10 +393,18 @@ class VideoAIService:
                 "frameWidth": FRAME_WIDTH,
                 "frameHeight": FRAME_HEIGHT,
                 "aiResult": ai_data,
+                "timing": timing,
                 "timestamp": datetime.now().isoformat(),
             }
 
+            # ---- broadcast ----
+            t3 = time.time()
             await self._broadcast(jpeg_bytes, ai_result)
+            broadcast_ms = (time.time() - t3) * 1000
+            timing["broadcastMs"] = round(broadcast_ms, 1)
+
+            total_ms = (time.time() - loop_start) * 1000
+            timing["totalMs"] = round(total_ms, 1)
 
             # ---- metrics ----
             self.frame_count += 1
@@ -363,13 +414,19 @@ class VideoAIService:
             self.fps = len(self.frame_times)
 
             if now - self.last_log_time >= LOG_INTERVAL:
-                total_ms = (now - loop_start) * 1000
+                dropped = self.frames_read - self.frames_processed
+                drop_pct = (dropped / max(self.frames_read, 1)) * 100
                 summary = self._log_summary(ai_data)
                 logger.info(
                     f"FPS: {self.fps:.1f} | "
+                    f"PipeWait: {pipe_wait_ms:.1f}ms | "
+                    f"Queue: {queue_ms:.1f}ms | "
                     f"Inference: {inference_ms:.1f}ms | "
+                    f"Parse: {parse_ms:.2f}ms | "
                     f"Encode: {encode_ms:.1f}ms | "
+                    f"Broadcast: {broadcast_ms:.1f}ms | "
                     f"Total: {total_ms:.1f}ms | "
+                    f"Dropped: {dropped}/{self.frames_read} ({drop_pct:.1f}%) | "
                     f"Clients: {len(self.clients)} | "
                     f"Task: {self.model_task} | "
                     f"{summary}"

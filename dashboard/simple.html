@@ -147,6 +147,46 @@
             padding: 40px 20px;
         }
 
+        /* AI Gym / Workout Panel */
+        .workout-panel {
+            display: none;
+            background: #334155;
+            border-radius: 6px;
+            padding: 14px;
+            margin-bottom: 15px;
+            border: 1px solid #475569;
+        }
+        .workout-panel.active { display: block; }
+        .workout-header {
+            display: flex; align-items: center; gap: 12px;
+            margin-bottom: 12px; flex-wrap: wrap;
+        }
+        .workout-header label { color: #94a3b8; font-size: 13px; }
+        .workout-header select {
+            background: #1e293b; color: #e2e8f0; border: 1px solid #475569;
+            border-radius: 4px; padding: 5px 10px; font-size: 13px;
+        }
+        .workout-header button {
+            background: #ef4444; color: #fff; border: none; border-radius: 4px;
+            padding: 5px 14px; font-size: 13px; cursor: pointer;
+        }
+        .workout-header button:hover { background: #dc2626; }
+        .workout-stats {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+            gap: 10px;
+        }
+        .workout-stat {
+            background: #1e293b; border-radius: 4px; padding: 10px; text-align: center;
+        }
+        .workout-stat .ws-label {
+            color: #94a3b8; font-size: 11px; text-transform: uppercase; margin-bottom: 4px;
+        }
+        .workout-stat .ws-value {
+            font-size: 28px; font-weight: bold; color: #60a5fa;
+        }
+        .workout-stat .ws-value.up   { color: #10b981; }
+        .workout-stat .ws-value.down { color: #f59e0b; }
+
         .timestamp {
             color: #64748b;
             font-size: 11px;
@@ -167,6 +207,34 @@
 
         .status-offline {
             background: #ef4444;
+        }
+
+        /* Pipeline timing breakdown */
+        .timing-panel {
+            background: #334155; border-radius: 6px; padding: 12px;
+            margin-bottom: 15px; display: none;
+        }
+        .timing-panel.active { display: block; }
+        .timing-panel h4 {
+            color: #94a3b8; font-size: 12px; text-transform: uppercase;
+            margin-bottom: 8px; letter-spacing: 0.5px;
+        }
+        .timing-bar {
+            display: flex; height: 22px; border-radius: 3px; overflow: hidden;
+            margin-bottom: 6px; background: #1e293b;
+        }
+        .timing-bar .seg {
+            display: flex; align-items: center; justify-content: center;
+            font-size: 10px; font-weight: 600; color: #000;
+            white-space: nowrap; overflow: hidden; min-width: 2px;
+            transition: width 0.3s ease;
+        }
+        .timing-legend {
+            display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: #94a3b8;
+        }
+        .timing-legend span::before {
+            content: ''; display: inline-block; width: 8px; height: 8px;
+            border-radius: 2px; margin-right: 4px; vertical-align: middle;
         }
     </style>
 </head>
@@ -203,6 +271,40 @@
                 <div class="stat-box">
                     <div class="stat-label">Frames</div>
                     <div class="stat-value" id="frameCount">0</div>
+                </div>
+            </div>
+
+            <!-- Pipeline timing breakdown -->
+            <div class="timing-panel" id="timingPanel">
+                <h4>⏱ Pipeline Timing Breakdown</h4>
+                <div class="timing-bar" id="timingBar"></div>
+                <div class="timing-legend" id="timingLegend"></div>
+            </div>
+
+            <!-- Workout / AI Gym panel (visible only in pose mode) -->
+            <div class="workout-panel" id="workoutPanel">
+                <div class="workout-header">
+                    <label>🏋️ Exercise:</label>
+                    <select id="exerciseSelect">
+                        <option value="off">Off</option>
+                        <option value="pushup">Push-ups</option>
+                        <option value="squat">Squats</option>
+                    </select>
+                    <button id="resetRepsBtn">Reset reps</button>
+                </div>
+                <div class="workout-stats" id="workoutStats">
+                    <div class="workout-stat">
+                        <div class="ws-label">Reps</div>
+                        <div class="ws-value" id="wsReps">0</div>
+                    </div>
+                    <div class="workout-stat">
+                        <div class="ws-label">Stage</div>
+                        <div class="ws-value" id="wsStage">-</div>
+                    </div>
+                    <div class="workout-stat">
+                        <div class="ws-label">Angle</div>
+                        <div class="ws-value" id="wsAngle">-</div>
+                    </div>
                 </div>
             </div>
 
@@ -290,6 +392,203 @@
                              '#88ff00','#00ff00','#00ff88','#00ffcc','#00ccff',
                              '#0088ff','#0044ff','#0000ff','#4400ff','#8800ff',
                              '#cc00ff','#ff00cc'];
+
+        // ==================== Pipeline Timing Breakdown ====================
+
+        const TIMING_COLORS = {
+            pipeWaitMs:  { color: '#60a5fa', label: 'Pipe Wait' },
+            queueMs:     { color: '#818cf8', label: 'Queue Wait' },
+            inferenceMs: { color: '#f472b6', label: 'Inference' },
+            parseMs:     { color: '#fb923c', label: 'Parse' },
+            encodeMs:    { color: '#34d399', label: 'Encode' },
+            broadcastMs: { color: '#fbbf24', label: 'Broadcast' },
+            renderMs:    { color: '#a78bfa', label: 'Browser Render' },
+        };
+
+        let latestTiming = null;
+        let wsRecvTimestamp = 0;   // performance.now() when ai_result WS message arrived
+        let lastTimingUpdate = 0;  // throttle: last time we refreshed the timing panel
+        const TIMING_UPDATE_INTERVAL = 1000; // ms — update timing panel at most once per second
+
+        function updateTimingPanel(serverTiming, renderMs, recvToRenderMs) {
+            const now = performance.now();
+            if (now - lastTimingUpdate < TIMING_UPDATE_INTERVAL) return;
+            lastTimingUpdate = now;
+
+            const panel = document.getElementById('timingPanel');
+            panel.classList.add('active');
+
+            const timing = { ...serverTiming, renderMs: Math.round(renderMs * 10) / 10 };
+            latestTiming = timing;
+
+            // Calculate total for proportional bar
+            const keys = Object.keys(TIMING_COLORS);
+            const total = keys.reduce((s, k) => s + (timing[k] || 0), 0);
+            if (total <= 0) return;
+
+            const bar = document.getElementById('timingBar');
+            const legend = document.getElementById('timingLegend');
+
+            bar.innerHTML = keys.map(k => {
+                const ms = timing[k] || 0;
+                const pct = (ms / total * 100).toFixed(1);
+                const info = TIMING_COLORS[k];
+                const showLabel = parseFloat(pct) > 8;
+                return `<div class="seg" style="width:${pct}%;background:${info.color}" title="${info.label}: ${ms}ms">${showLabel ? ms.toFixed(1) : ''}</div>`;
+            }).join('');
+
+            // Server-side total (excludes browser render)
+            const serverTotal = keys
+                .filter(k => k !== 'renderMs')
+                .reduce((s, k) => s + (timing[k] || 0), 0);
+
+            legend.innerHTML = keys.map(k => {
+                const ms = timing[k] || 0;
+                const info = TIMING_COLORS[k];
+                return `<span style="--c:${info.color}"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${info.color};margin-right:4px;vertical-align:middle;"></span>${info.label}: ${ms.toFixed(1)}ms</span>`;
+            }).join('')
+                + `<span style="color:#e2e8f0;font-weight:600"> ∑ ${total.toFixed(1)}ms</span>`
+                + (recvToRenderMs > 0
+                    ? `<span style="color:#94a3b8;margin-left:8px">recv→render: ${recvToRenderMs.toFixed(1)}ms</span>`
+                    : '');
+        }
+
+        // ==================== AI Gym (Workout Monitoring) ====================
+
+        // Exercise definitions: which 3 COCO keypoints form the angle,
+        // and the up/down thresholds.
+        // COCO: 5=L_shoulder, 6=R_shoulder, 7=L_elbow, 8=R_elbow,
+        //       9=L_wrist, 10=R_wrist, 11=L_hip, 12=R_hip,
+        //       13=L_knee, 14=R_knee, 15=L_ankle, 16=R_ankle
+        const EXERCISES = {
+            pushup: {
+                label: 'Push-ups',
+                // Use both arms: we pick the side with higher avg confidence
+                sides: [
+                    { kpts: [5, 7, 9] },   // left: shoulder-elbow-wrist
+                    { kpts: [6, 8, 10] },  // right
+                ],
+                upAngle: 160, downAngle: 90,
+            },
+            squat: {
+                label: 'Squats',
+                sides: [
+                    { kpts: [11, 13, 15] }, // left: hip-knee-ankle
+                    { kpts: [12, 14, 16] }, // right
+                ],
+                upAngle: 160, downAngle: 90,
+            },
+        };
+
+        // Per-person state: { stage: 'up'|'down'|null, reps: N }
+        let gymPersonState = {};  // keyed by person index (simple, no tracking ID)
+        let gymExercise = 'off';  // current exercise key or 'off'
+        let gymLastAngle = null;  // for display
+        let gymLastStage = null;
+        let gymTotalReps = 0;
+
+        /** Calculate angle (in degrees) at point B given points A, B, C. */
+        function calcAngle(ax, ay, bx, by, cx, cy) {
+            const ba = { x: ax - bx, y: ay - by };
+            const bc = { x: cx - bx, y: cy - by };
+            const dot = ba.x * bc.x + ba.y * bc.y;
+            const magBA = Math.sqrt(ba.x * ba.x + ba.y * ba.y);
+            const magBC = Math.sqrt(bc.x * bc.x + bc.y * bc.y);
+            if (magBA === 0 || magBC === 0) return null;
+            let cosAngle = dot / (magBA * magBC);
+            cosAngle = Math.max(-1, Math.min(1, cosAngle)); // clamp
+            return (Math.acos(cosAngle) * 180) / Math.PI;
+        }
+
+        /** Pick the side (left/right) with higher average keypoint confidence. */
+        function pickBestSide(kps, sides) {
+            let bestSide = sides[0];
+            let bestConf = -1;
+            for (const side of sides) {
+                const indices = side.kpts;
+                if (indices.some(i => i >= kps.length)) continue;
+                const avgConf = indices.reduce((s, i) => s + (kps[i][2] || 0), 0) / indices.length;
+                if (avgConf > bestConf) {
+                    bestConf = avgConf;
+                    bestSide = side;
+                }
+            }
+            return { side: bestSide, conf: bestConf };
+        }
+
+        /** Process one person's keypoints through the rep state machine.
+         *  Returns { angle, stage, reps, kptIndices } or null. */
+        function processGymPerson(kps, personIdx) {
+            if (gymExercise === 'off') return null;
+            const ex = EXERCISES[gymExercise];
+            if (!ex) return null;
+
+            const { side, conf } = pickBestSide(kps, ex.sides);
+            if (conf < 0.3) return null; // not enough confidence
+
+            const [iA, iB, iC] = side.kpts;
+            if (iA >= kps.length || iB >= kps.length || iC >= kps.length) return null;
+            const [ax, ay, ac] = kps[iA];
+            const [bx, by, bc] = kps[iB];
+            const [cx, cy, cc] = kps[iC];
+            if (ac < 0.3 || bc < 0.3 || cc < 0.3) return null;
+
+            const angle = calcAngle(ax, ay, bx, by, cx, cy);
+            if (angle === null) return null;
+
+            // Per-person state
+            if (!gymPersonState[personIdx]) {
+                gymPersonState[personIdx] = { stage: null, reps: 0 };
+            }
+            const ps = gymPersonState[personIdx];
+
+            // State machine: up -> down -> up = 1 rep
+            if (angle > ex.upAngle) {
+                if (ps.stage === 'down') {
+                    ps.reps++;
+                }
+                ps.stage = 'up';
+            } else if (angle < ex.downAngle) {
+                ps.stage = 'down';
+            }
+
+            return { angle: Math.round(angle), stage: ps.stage, reps: ps.reps, kptIndices: side.kpts };
+        }
+
+        /** Update the workout stats panel with latest gym data. */
+        function updateGymUI() {
+            // Sum reps across all tracked people
+            gymTotalReps = Object.values(gymPersonState).reduce((s, p) => s + p.reps, 0);
+
+            document.getElementById('wsReps').textContent = gymTotalReps;
+
+            const stageEl = document.getElementById('wsStage');
+            if (gymLastStage) {
+                stageEl.textContent = gymLastStage === 'up' ? '▲ UP' : '▼ DOWN';
+                stageEl.className = 'ws-value ' + gymLastStage;
+            } else {
+                stageEl.textContent = '-';
+                stageEl.className = 'ws-value';
+            }
+
+            document.getElementById('wsAngle').textContent =
+                gymLastAngle !== null ? gymLastAngle + '°' : '-';
+        }
+
+        // Wire up exercise selector
+        document.getElementById('exerciseSelect').addEventListener('change', e => {
+            gymExercise = e.target.value;
+            gymPersonState = {};
+            gymLastAngle = null;
+            gymLastStage = null;
+            updateGymUI();
+        });
+        document.getElementById('resetRepsBtn').addEventListener('click', () => {
+            gymPersonState = {};
+            gymLastAngle = null;
+            gymLastStage = null;
+            updateGymUI();
+        });
 
         // ==================== Canvas Overlay Drawing ====================
 
@@ -403,7 +702,7 @@
                     if (a >= kps.length || b >= kps.length) return;
                     const [ax, ay, ac] = kps[a];
                     const [bx, by, bc] = kps[b];
-                    if (ac < 0.3 || bc < 0.3) return; // skip low-confidence
+                    if (ac < 0.3 || bc < 0.3) return;
                     ctx.beginPath();
                     ctx.moveTo(ax * scaleX, ay * scaleY);
                     ctx.lineTo(bx * scaleX, by * scaleY);
@@ -423,7 +722,52 @@
                     ctx.lineWidth = 1;
                     ctx.stroke();
                 });
+
+                // ---- AI Gym: angle arc + rep label ----
+                const gymResult = processGymPerson(kps, personIdx);
+                if (gymResult) {
+                    gymLastAngle = gymResult.angle;
+                    gymLastStage = gymResult.stage;
+
+                    const [iA, iB, iC] = gymResult.kptIndices;
+                    const bx = kps[iB][0] * scaleX, by = kps[iB][1] * scaleY;
+                    const ax = kps[iA][0] * scaleX, ay = kps[iA][1] * scaleY;
+                    const cx = kps[iC][0] * scaleX, cy = kps[iC][1] * scaleY;
+
+                    // Draw angle arc at the joint (point B)
+                    const angBA = Math.atan2(ay - by, ax - bx);
+                    const angBC = Math.atan2(cy - by, cx - bx);
+                    const arcColor = gymResult.stage === 'down' ? '#f59e0b' : '#10b981';
+                    ctx.beginPath();
+                    ctx.arc(bx, by, 28, Math.min(angBA, angBC), Math.max(angBA, angBC));
+                    ctx.strokeStyle = arcColor;
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+
+                    // Highlight the 3 keypoints used
+                    [iA, iB, iC].forEach(ki => {
+                        const px = kps[ki][0] * scaleX, py = kps[ki][1] * scaleY;
+                        ctx.beginPath();
+                        ctx.arc(px, py, 7, 0, 2 * Math.PI);
+                        ctx.strokeStyle = arcColor;
+                        ctx.lineWidth = 3;
+                        ctx.stroke();
+                    });
+
+                    // Angle + rep label near the joint
+                    const labelText = `${gymResult.angle}° | Reps: ${gymResult.reps}`;
+                    ctx.font = 'bold 14px Arial';
+                    const tw = ctx.measureText(labelText).width;
+                    const lx = bx + 14, ly = by - 14;
+                    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                    ctx.fillRect(lx - 2, ly - 14, tw + 8, 20);
+                    ctx.fillStyle = arcColor;
+                    ctx.fillText(labelText, lx + 2, ly);
+                }
             });
+
+            // Update the stats panel
+            if (gymExercise !== 'off') updateGymUI();
         }
 
         function drawOBBs(ctx, scaleX, scaleY) {
@@ -528,6 +872,7 @@
                     break;
                     
                 case 'ai_result':
+                    wsRecvTimestamp = performance.now();
                     handleAiResult(data);
                     break;
                     
@@ -557,12 +902,26 @@
             document.getElementById('aiSectionTitle').textContent =
                 `AI ${taskLabels[currentTask] || 'Results'}`;
 
+            // Show workout panel only for pose task
+            const wp = document.getElementById('workoutPanel');
+            if (currentTask === 'pose') {
+                wp.classList.add('active');
+            } else {
+                wp.classList.remove('active');
+                gymExercise = 'off';
+                document.getElementById('exerciseSelect').value = 'off';
+            }
+
             const aiData = data.aiResult || {};
 
             if (currentTask === 'classify') {
                 // Classification: no overlays, show class list
                 currentOverlays = [];
+                const t0c = performance.now();
                 drawOverlays();
+                const renderMsC = performance.now() - t0c;
+                const recvToRenderC = performance.now() - wsRecvTimestamp;
+                if (data.timing) updateTimingPanel(data.timing, renderMsC, recvToRenderC);
                 if (aiData.classifications && aiData.classifications.length > 0) {
                     container.innerHTML = aiData.classifications
                         .map(c => `<span class="detection-tag" style="background:#60a5fa">
@@ -575,9 +934,12 @@
             }
 
             // Detection / Segmentation / Pose / OBB
+            let renderMs = 0;
             if (aiData.detections && aiData.detections.length > 0) {
                 currentOverlays = aiData.detections;
+                const t0r = performance.now();
                 drawOverlays();
+                renderMs = performance.now() - t0r;
 
                 aiData.detections.forEach(det => {
                     stickyDetections.set(det.label, {
@@ -588,8 +950,12 @@
                 });
             } else {
                 currentOverlays = [];
+                const t0r = performance.now();
                 drawOverlays();
+                renderMs = performance.now() - t0r;
             }
+            const recvToRender = performance.now() - wsRecvTimestamp;
+            if (data.timing) updateTimingPanel(data.timing, renderMs, recvToRender);
 
             // Clean old detections
             for (let [label, info] of stickyDetections.entries()) {

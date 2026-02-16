@@ -10,6 +10,10 @@ kubectl apply -f k8s/mosquitto.yaml -f k8s/mediamtx.yaml -f k8s/gateway.yaml -f 
 
 kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
 
+# enter debug pod
+
+kubectl -n ed5ge-rise-default exec -it iot-video-ai-debug -- bash
+
 # rebuild and push t
 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
