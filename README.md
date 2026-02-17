@@ -14,7 +14,7 @@ kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service
 
 kubectl -n ed5ge-rise-default exec -it iot-video-ai-debug -- bash
 
-# rebuild and push t
+# rebuild and push
 
 docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
 docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
