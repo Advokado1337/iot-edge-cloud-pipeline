@@ -30,7 +30,7 @@ spec:
               cpu: "500m"
           env:
             - name: GATEWAY_HOST
-              value: iot-gateway
+              value: localhost
             - name: VIDEO_AI_HOST
               value: iot-video-ai-service
 ---
