@@ -167,6 +167,10 @@ class VideoAIService:
         self.latest_pipe_wait_ms: float = 0.0     # how long the blocking pipe read took
         self.frame_lock = threading.Lock()
 
+        # Zero-wait frame signaling (capture thread -> process loop)
+        self._frame_event: Optional[asyncio.Event] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
         # GStreamer subprocess
         self._gst_proc: Optional[subprocess.Popen] = None
         self._cap_thread: Optional[threading.Thread] = None
@@ -320,6 +324,10 @@ class VideoAIService:
                 self.latest_frame_time = time.time()
                 self.latest_pipe_wait_ms = pipe_wait_ms
 
+            # Wake the process loop instantly (thread-safe)
+            if self._loop and self._frame_event:
+                self._loop.call_soon_threadsafe(self._frame_event.set)
+
         # Clean up on exit
         self._stop_gst()
         logger.info("Capture loop exiting")
@@ -341,7 +349,11 @@ class VideoAIService:
                 self.latest_frame = None
 
             if frame is None:
-                await asyncio.sleep(0.01)
+                self._frame_event.clear()
+                try:
+                    await asyncio.wait_for(self._frame_event.wait(), timeout=0.1)
+                except asyncio.TimeoutError:
+                    pass
                 continue
 
             self.frames_processed += 1
@@ -641,6 +653,8 @@ class VideoAIService:
     async def start(self):
         self.running = True
         self.start_time = time.time()
+        self._loop = asyncio.get_running_loop()
+        self._frame_event = asyncio.Event()
 
         # Capture runs in a background thread (reads from subprocess stdout)
         self._cap_thread = threading.Thread(
