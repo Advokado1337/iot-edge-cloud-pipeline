@@ -39,7 +39,7 @@ spec:
             - name: FRAME_HEIGHT
               value: "720"
             - name: JPEG_QUALITY
-              value: "95"
+              value: "60"
             - name: WS_PORT
               value: "8080"
             - name: LOG_INTERVAL
