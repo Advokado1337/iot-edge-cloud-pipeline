@@ -14,7 +14,11 @@ kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service
 
 kubectl --kubeconfig ../ice.yaml apply -f k8s/dashboard.yaml -f k8s/mediamtx.yaml -f k8s/video-ai-service.yaml
 
-kubectl -n josef-lita-demo port-forward svc/iot-mediamtx 8554:8554
+kubectl --kubeconfig ../ice.yaml -n josef-lita-demo port-forward svc/iot-mediamtx 8554:8554
+
+ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
+
+http://ed5ge-dashboard.ice.dtse.se/
 
 # enter debug pod
 

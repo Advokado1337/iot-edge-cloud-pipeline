@@ -358,9 +358,10 @@
             : '';
         
         // WebSocket URL for video and AI results
-        const WS_URL = GATEWAY_URL 
+        const WS_SCHEME = (window.location.protocol === 'https:') ? 'wss' : 'ws';
+        const WS_URL = GATEWAY_URL
             ? GATEWAY_URL.replace(/^http/, 'ws') + '/ws/video'
-            : `ws://${window.location.host}/ws/video`;
+            : `${WS_SCHEME}://${window.location.host}/ws/video`;
         
         // Intervals and settings
         const SENSOR_POLL_INTERVAL = 2000;
