@@ -35,9 +35,9 @@ spec:
             - name: TARGET_FPS
               value: "30"
             - name: FRAME_WIDTH
-              value: "640"
+              value: "1280"
             - name: FRAME_HEIGHT
-              value: "360"
+              value: "720"
             - name: JPEG_QUALITY
               value: "80"
             - name: WS_PORT
