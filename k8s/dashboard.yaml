@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: iot-dashboard
-  namespace: ed5ge-rise-default
+  namespace: josef-lita-demo
   labels:
     app: iot-dashboard
     component: iot-edge-pipeline
@@ -38,7 +38,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: iot-dashboard
-  namespace: ed5ge-rise-default
+  namespace: josef-lita-demo
   labels:
     app: iot-dashboard
 spec:

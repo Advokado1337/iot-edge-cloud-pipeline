@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: iot-mediamtx-config
-  namespace: ed5ge-rise-default
+  namespace: josef-lita-demo
 data:
   mediamtx.yml: |
     # MediaMTX configuration for low-latency streaming
@@ -37,7 +37,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: iot-mediamtx
-  namespace: ed5ge-rise-default
+  namespace: josef-lita-demo
   labels:
     app: iot-mediamtx
 spec:
@@ -108,7 +108,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: iot-mediamtx
-  namespace: ed5ge-rise-default
+  namespace: josef-lita-demo
 spec:
   selector:
     app: iot-mediamtx
