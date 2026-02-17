@@ -29,7 +29,7 @@ spec:
             - name: MODEL_PATH
               value: "yolo26n-pose.pt"
             - name: MODEL_CONF
-              value: "0.5"
+              value: "0.7"
             - name: YOLO_CLASSES
               value: "person,car,fire,phone,mug"
             - name: TARGET_FPS
@@ -40,6 +40,8 @@ spec:
               value: "360"
             - name: JPEG_QUALITY
               value: "60"
+            - name: MODEL_MAX_DET
+              value: "5"
             - name: WS_PORT
               value: "8080"
             - name: LOG_INTERVAL
