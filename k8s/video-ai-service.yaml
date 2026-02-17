@@ -27,7 +27,7 @@ spec:
             - name: RTSP_URL
               value: "rtsp://iot-mediamtx:8554/drone"
             - name: MODEL_PATH
-              value: "yolo11n.pt"
+              value: "yolo26n-pose.pt"
             - name: MODEL_CONF
               value: "0.5"
             - name: YOLO_CLASSES
