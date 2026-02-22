@@ -3,21 +3,13 @@
 # Disable unused protocols
 rtmp: no
 srt: no
+hls: no
+webrtc: no
 
 # RTSP (for camera ingest and gateway AI processing)
 rtsp: yes
 rtspAddress: :8554
-protocols: [tcp]
-
-# HLS for browser playback
-hls: yes
-hlsAddress: :8888
-hlsVariant: lowLatency
-hlsSegmentCount: 3
-hlsSegmentDuration: 500ms
-hlsPartDuration: 100ms
-hlsMuxerCloseAfter: 60s
-hlsAllowOrigin: "*"
+rtspTransports: [tcp]
 
 # Enable API for monitoring
 api: yes
