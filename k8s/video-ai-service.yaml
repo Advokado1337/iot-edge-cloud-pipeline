@@ -27,7 +27,7 @@ spec:
             - name: RTSP_URL
               value: "rtsp://iot-mediamtx:8554/drone"
             - name: MODEL_PATH
-              value: "yolo26n-pose.pt"
+              value: "yolo11n.pt"
             - name: MODEL_CONF
               value: "0.7"
             - name: YOLO_CLASSES
@@ -39,7 +39,7 @@ spec:
             - name: FRAME_HEIGHT
               value: "360"
             - name: JPEG_QUALITY
-              value: "100"
+              value: "90"
             - name: MODEL_MAX_DET
               value: "5"
             - name: WS_PORT
