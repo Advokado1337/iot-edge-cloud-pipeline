@@ -60,7 +60,7 @@
             border-radius: 4px;
             margin-bottom: 15px;
             position: relative;
-            padding-top: 28.125%;
+            padding-top: 56.25%;
             overflow: hidden;
         }
 
@@ -892,7 +892,12 @@
 
             // Update task + frame dimensions from server
             if (data.task) currentTask = data.task;
-            if (data.frameWidth) currentFrameW = data.frameWidth;
+            if (data.frameWidth) {
+                currentFrameW = data.frameWidth;
+                // Update container aspect ratio to match actual frame
+                const pct = (currentFrameH / currentFrameW * 100).toFixed(4);
+                document.querySelector('.video-container').style.paddingTop = pct + '%';
+            }
             if (data.frameHeight) currentFrameH = data.frameHeight;
 
             // Tiled mode: annotations baked server-side, skip canvas overlay

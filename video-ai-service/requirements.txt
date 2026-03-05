@@ -7,6 +7,7 @@ aiohttp>=3.9.0
 
 # AI/ML
 ultralytics>=8.0.0
+timm>=0.9.0
 numpy<2.0.0
 
 # OpenCV headless (pip) — required by ultralytics at import time.

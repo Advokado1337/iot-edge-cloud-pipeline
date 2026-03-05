@@ -62,6 +62,7 @@ LOG_INTERVAL    = int(os.environ.get('LOG_INTERVAL', '5'))
 RTSP_LATENCY_MS = int(os.environ.get('RTSP_LATENCY_MS', '0'))
 GST_DECODER     = os.environ.get('GST_DECODER', '').strip()
 ENABLE_DEPTH    = os.environ.get('ENABLE_DEPTH', 'true').lower() == 'true'
+DEPTH_EVERY     = int(os.environ.get('DEPTH_EVERY', '3'))  # run depth every N frames
 
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 3  # BGR
 
@@ -233,9 +234,11 @@ class VideoAIService:
         # MiDaS depth model
         self.midas = None
         self._depth_device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        self._last_depth_color: Optional[np.ndarray] = None
+        self._depth_frame_idx = 0
         if ENABLE_DEPTH:
             logger.info("Loading MiDaS DPT_Hybrid depth model...")
-            self.midas = torch.hub.load("intel-isl/MiDaS", "DPT_Hybrid")
+            self.midas = torch.hub.load("intel-isl/MiDaS", "DPT_Hybrid", trust_repo=True)
             self.midas.to(self._depth_device).eval()
             logger.info("MiDaS loaded")
 
@@ -419,15 +422,18 @@ class VideoAIService:
             tiled = self.midas is not None
             if tiled:
                 annotated = results[0].plot()
-                with torch.no_grad():
-                    t_depth = time.time()
-                    depth_tensor = _prep_midas_tensor(frame, self._depth_device)
-                    depth_raw = self.midas(depth_tensor).squeeze().float().cpu().numpy()
-                    depth_ms = (time.time() - t_depth) * 1000
-                depth_color = _depth_to_color(depth_raw, (FRAME_WIDTH, FRAME_HEIGHT))
+                self._depth_frame_idx += 1
+                if self._depth_frame_idx % DEPTH_EVERY == 0 or self._last_depth_color is None:
+                    with torch.no_grad():
+                        t_depth = time.time()
+                        depth_tensor = _prep_midas_tensor(frame, self._depth_device)
+                        depth_raw = self.midas(depth_tensor).squeeze().float().cpu().numpy()
+                        depth_ms = (time.time() - t_depth) * 1000
+                    self._last_depth_color = _depth_to_color(depth_raw, (FRAME_WIDTH, FRAME_HEIGHT))
+                depth_tile = self._last_depth_color.copy()
                 _add_tile_label(annotated, f"YOLO {self.model_task.capitalize()}")
-                _add_tile_label(depth_color, "Depth (MiDaS)")
-                output_frame = np.hstack([annotated, depth_color])
+                _add_tile_label(depth_tile, "Depth (MiDaS)")
+                output_frame = np.hstack([annotated, depth_tile])
             else:
                 output_frame = frame
             jpeg_bytes = encode_jpeg(output_frame)
