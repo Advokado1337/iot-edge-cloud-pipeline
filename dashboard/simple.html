@@ -60,7 +60,7 @@
             border-radius: 4px;
             margin-bottom: 15px;
             position: relative;
-            padding-top: 56.25%;
+            padding-top: 28.125%;
             overflow: hidden;
         }
 
@@ -399,6 +399,7 @@
             pipeWaitMs:  { color: '#60a5fa', label: 'Pipe Wait' },
             queueMs:     { color: '#818cf8', label: 'Queue Wait' },
             inferenceMs: { color: '#f472b6', label: 'Inference' },
+            depthMs:     { color: '#f87171', label: 'Depth' },
             parseMs:     { color: '#fb923c', label: 'Parse' },
             encodeMs:    { color: '#34d399', label: 'Encode' },
             broadcastMs: { color: '#fbbf24', label: 'Broadcast' },
@@ -893,6 +894,13 @@
             if (data.task) currentTask = data.task;
             if (data.frameWidth) currentFrameW = data.frameWidth;
             if (data.frameHeight) currentFrameH = data.frameHeight;
+
+            // Tiled mode: annotations baked server-side, skip canvas overlay
+            if (data.tiled) {
+                currentOverlays = [];
+                if (data.timing) updateTimingPanel(data.timing, 0, performance.now() - wsRecvTimestamp);
+                return;
+            }
 
             // Show model info
             const taskLabels = {detect:'Detection', segment:'Segmentation', pose:'Pose', classify:'Classification', obb:'OBB'};

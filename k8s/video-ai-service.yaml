@@ -39,7 +39,7 @@ spec:
             - name: FRAME_HEIGHT
               value: "360"
             - name: JPEG_QUALITY
-              value: "90"
+              value: "70"
             - name: MODEL_MAX_DET
               value: "5"
             - name: WS_PORT

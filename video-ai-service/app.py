@@ -28,7 +28,9 @@ from datetime import datetime
 from typing import Set, Optional
 import os
 
+import cv2
 import numpy as np
+import torch
 from PIL import Image
 from aiohttp import web, WSMsgType
 
@@ -59,6 +61,7 @@ WS_PORT         = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL    = int(os.environ.get('LOG_INTERVAL', '5'))
 RTSP_LATENCY_MS = int(os.environ.get('RTSP_LATENCY_MS', '0'))
 GST_DECODER     = os.environ.get('GST_DECODER', '').strip()
+ENABLE_DEPTH    = os.environ.get('ENABLE_DEPTH', 'true').lower() == 'true'
 
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 3  # BGR
 
@@ -138,6 +141,36 @@ def encode_jpeg(frame_bgr: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
+# ---------------------------------------------------------------------------
+# Depth helpers (MiDaS)
+# ---------------------------------------------------------------------------
+_MIDAS_SIZE = 384
+
+def _prep_midas_tensor(frame_bgr: np.ndarray, device: str) -> torch.Tensor:
+    img = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    img = cv2.resize(img, (_MIDAS_SIZE, _MIDAS_SIZE), interpolation=cv2.INTER_CUBIC)
+    t = torch.from_numpy(img).float() / 255.0
+    t = (t - 0.5) / 0.5
+    return t.permute(2, 0, 1).unsqueeze(0).to(device)
+
+
+def _depth_to_color(depth_map: np.ndarray, out_wh: tuple) -> np.ndarray:
+    d = depth_map
+    d = (d - d.min()) / (d.max() - d.min() + 1e-8)
+    d_u8 = (d * 255.0).astype(np.uint8)
+    d_color = cv2.applyColorMap(d_u8, cv2.COLORMAP_MAGMA)
+    return cv2.resize(d_color, out_wh, interpolation=cv2.INTER_CUBIC)
+
+
+def _add_tile_label(image: np.ndarray, text: str) -> np.ndarray:
+    label_h = 46
+    overlay = image.copy()
+    cv2.rectangle(overlay, (0, 0), (image.shape[1], label_h), (0, 0, 0), thickness=cv2.FILLED)
+    cv2.addWeighted(overlay, 0.5, image, 0.5, 0, image)
+    cv2.putText(image, text, (16, 34), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 3, cv2.LINE_AA)
+    return image
+
+
 # ===================================================================
 # Service
 # ===================================================================
@@ -196,6 +229,15 @@ class VideoAIService:
         # Detect task from model metadata
         self.model_task = self._detect_task()
         logger.info(f"Model task: {self.model_task}")
+
+        # MiDaS depth model
+        self.midas = None
+        self._depth_device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        if ENABLE_DEPTH:
+            logger.info("Loading MiDaS DPT_Hybrid depth model...")
+            self.midas = torch.hub.load("intel-isl/MiDaS", "DPT_Hybrid")
+            self.midas.to(self._depth_device).eval()
+            logger.info("MiDaS loaded")
 
         # YOLO-World: apply custom class prompts
         if YOLO_CLASSES and hasattr(self.model, 'set_classes'):
@@ -371,9 +413,24 @@ class VideoAIService:
             ai_data = self._parse_results(results)
             parse_ms = (time.time() - t1) * 1000
 
-            # ---- JPEG encode ----
+            # ---- JPEG encode (+ optional depth tile) ----
             t2 = time.time()
-            jpeg_bytes = encode_jpeg(frame)
+            depth_ms = 0.0
+            tiled = self.midas is not None
+            if tiled:
+                annotated = results[0].plot()
+                with torch.no_grad():
+                    t_depth = time.time()
+                    depth_tensor = _prep_midas_tensor(frame, self._depth_device)
+                    depth_raw = self.midas(depth_tensor).squeeze().float().cpu().numpy()
+                    depth_ms = (time.time() - t_depth) * 1000
+                depth_color = _depth_to_color(depth_raw, (FRAME_WIDTH, FRAME_HEIGHT))
+                _add_tile_label(annotated, f"YOLO {self.model_task.capitalize()}")
+                _add_tile_label(depth_color, "Depth (MiDaS)")
+                output_frame = np.hstack([annotated, depth_color])
+            else:
+                output_frame = frame
+            jpeg_bytes = encode_jpeg(output_frame)
             encode_ms = (time.time() - t2) * 1000
 
             # ---- total processing (before broadcast) ----
@@ -388,6 +445,7 @@ class VideoAIService:
                 "pipeWaitMs":  round(pipe_wait_ms, 1),
                 "queueMs":     round(queue_ms, 1),
                 "inferenceMs": round(inference_ms, 1),
+                "depthMs":     round(depth_ms, 1),
                 "parseMs":     round(parse_ms, 2),
                 "encodeMs":    round(encode_ms, 1),
                 "processMs":   round(process_ms, 1),
@@ -402,8 +460,9 @@ class VideoAIService:
                 "task": self.model_task,
                 "modelPath": MODEL_PATH,
                 "inferenceMs": round(inference_ms, 1),
-                "frameWidth": FRAME_WIDTH,
+                "frameWidth": FRAME_WIDTH * 2 if tiled else FRAME_WIDTH,
                 "frameHeight": FRAME_HEIGHT,
+                "tiled": tiled,
                 "aiResult": ai_data,
                 "timing": timing,
                 "timestamp": datetime.now().isoformat(),
@@ -434,6 +493,7 @@ class VideoAIService:
                     f"PipeWait: {pipe_wait_ms:.1f}ms | "
                     f"Queue: {queue_ms:.1f}ms | "
                     f"Inference: {inference_ms:.1f}ms | "
+                    f"Depth: {depth_ms:.1f}ms | "
                     f"Parse: {parse_ms:.2f}ms | "
                     f"Encode: {encode_ms:.1f}ms | "
                     f"Broadcast: {broadcast_ms:.1f}ms | "
