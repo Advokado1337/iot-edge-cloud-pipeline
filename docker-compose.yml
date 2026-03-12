@@ -54,6 +54,51 @@ services:
     networks:
       - iot-network
 
+  # ---- Horizontal-scale Video AI instances ----
+  # Each reads the same RTSP stream but runs a different YOLO model.
+  # For GPU support add: deploy.resources.reservations.devices
+
+  video-ai-0:
+    build:
+      context: ./video-ai-service
+      dockerfile: Dockerfile.cpu
+    container_name: video-ai-0
+    environment:
+      - INSTANCE_ID=0
+      - INSTANCE_LABEL=YOLO Detection
+      - RTSP_URL=rtsp://mediamtx:8554/drone
+      - MODEL_PATH=yolov5nu.pt
+      - MODEL_CONF=0.5
+      - TARGET_FPS=15
+      - FRAME_WIDTH=640
+      - FRAME_HEIGHT=360
+      - JPEG_QUALITY=80
+      - WS_PORT=8080
+    restart: unless-stopped
+    networks:
+      - iot-network
+
+  # Uncomment to add more instances:
+  # video-ai-1:
+  #   build:
+  #     context: ./video-ai-service
+  #     dockerfile: Dockerfile.cpu
+  #   container_name: video-ai-1
+  #   environment:
+  #     - INSTANCE_ID=1
+  #     - INSTANCE_LABEL=YOLO Pose
+  #     - RTSP_URL=rtsp://mediamtx:8554/drone
+  #     - MODEL_PATH=yolov8n-pose.pt
+  #     - MODEL_CONF=0.5
+  #     - TARGET_FPS=15
+  #     - FRAME_WIDTH=640
+  #     - FRAME_HEIGHT=360
+  #     - JPEG_QUALITY=80
+  #     - WS_PORT=8080
+  #   restart: unless-stopped
+  #   networks:
+  #     - iot-network
+
   dashboard:
     build:
       context: ./dashboard
@@ -65,6 +110,10 @@ services:
       - gateway
     environment:
       - GATEWAY_HOST=gateway
+      - VAI_HOST_0=video-ai-0
+      - VAI_HOST_1=_unused
+      - VAI_HOST_2=_unused
+      - VAI_HOST_3=_unused
     restart: unless-stopped
     networks:
       - iot-network

@@ -3,1060 +3,632 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IoT Gateway Dashboard</title>
+    <title>IoT Gateway Dashboard — Horizontal Scale</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
 
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #0f172a;
-            color: #e2e8f0;
-            padding: 20px;
+            background: #0f172a; color: #e2e8f0; padding: 16px;
         }
 
-        .header {
-            text-align: center;
-            margin-bottom: 30px;
-        }
+        .header { text-align: center; margin-bottom: 20px; }
+        .header h1 { color: #60a5fa; margin-bottom: 6px; font-size: 22px; }
+        .header p  { color: #94a3b8; font-size: 13px; }
 
-        .header h1 {
-            color: #60a5fa;
-            margin-bottom: 10px;
-        }
-
-        .header p {
-            color: #94a3b8;
-        }
-
-        .dashboard {
+        /* ---- Video panel grid ---- */
+        .panel-grid {
             display: grid;
-            grid-template-columns: 2fr 1fr;
-            gap: 20px;
+            grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+            gap: 14px;
+            margin-bottom: 16px;
         }
 
-        .card {
-            background: #1e293b;
-            border-radius: 8px;
-            padding: 20px;
-            border: 2px solid #334155;
+        .panel {
+            background: #1e293b; border-radius: 8px; padding: 14px;
+            border: 2px solid #334155; position: relative;
+            transition: border-color 0.3s;
+        }
+        .panel.online  { border-color: #10b981; }
+        .panel.offline { border-color: #475569; opacity: 0.55; }
+
+        .panel-header {
+            display: flex; align-items: center; gap: 8px;
+            margin-bottom: 10px; flex-wrap: wrap;
+        }
+        .panel-header .dot {
+            width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+        }
+        .dot-online  { background: #10b981; }
+        .dot-offline { background: #ef4444; }
+        .panel-header .title {
+            color: #60a5fa; font-size: 15px; font-weight: 600;
+        }
+        .panel-header .model-info {
+            color: #94a3b8; font-size: 11px; margin-left: auto;
         }
 
-        .card h2 {
-            color: #60a5fa;
-            margin-bottom: 15px;
-            font-size: 18px;
+        .video-wrap {
+            background: #000; border-radius: 4px; position: relative;
+            padding-top: 56.25%; overflow: hidden; margin-bottom: 10px;
         }
-
-        .video-section {
-            grid-row: span 2;
-        }
-
-        .video-container {
-            background: #000;
-            border-radius: 4px;
-            margin-bottom: 15px;
-            position: relative;
-            padding-top: 56.25%;
-            overflow: hidden;
-        }
-
-        .video-container img {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
+        .video-wrap img {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             object-fit: contain;
         }
-
-        .stats {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 10px;
-            margin-bottom: 15px;
+        .video-wrap canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        .video-wrap .placeholder {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; align-items: center; justify-content: center;
+            color: #64748b; font-style: italic; font-size: 13px;
         }
 
-        .stat-box {
-            background: #334155;
-            padding: 10px;
-            border-radius: 4px;
-            text-align: center;
+        /* Stats row */
+        .stats-row {
+            display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;
         }
+        .stat {
+            background: #334155; padding: 6px 10px; border-radius: 4px;
+            text-align: center; flex: 1; min-width: 70px;
+        }
+        .stat .label { color: #94a3b8; font-size: 10px; margin-bottom: 2px; }
+        .stat .value { color: #60a5fa; font-size: 16px; font-weight: bold; }
 
-        .stat-label {
-            color: #94a3b8;
-            font-size: 12px;
-            margin-bottom: 5px;
-        }
-
-        .stat-value {
-            color: #60a5fa;
-            font-size: 20px;
-            font-weight: bold;
-        }
-
-        .detections {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-bottom: 15px;
-        }
-
-        .detection-tag {
-            background: #10b981;
-            color: #000;
-            padding: 6px 12px;
-            border-radius: 4px;
-            font-size: 14px;
-            font-weight: bold;
-        }
-
-        .sensor-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 10px;
-        }
-
-        .sensor-item {
-            background: #334155;
-            padding: 12px;
-            border-radius: 4px;
-        }
-
-        .sensor-type {
-            color: #94a3b8;
-            font-size: 12px;
-            text-transform: uppercase;
-            margin-bottom: 5px;
-        }
-
-        .sensor-value {
-            color: #e2e8f0;
-            font-size: 24px;
-            font-weight: bold;
-        }
-
-        .no-data {
-            color: #64748b;
-            font-style: italic;
-            text-align: center;
-            padding: 40px 20px;
-        }
-
-        /* AI Gym / Workout Panel */
-        .workout-panel {
-            display: none;
-            background: #334155;
-            border-radius: 6px;
-            padding: 14px;
-            margin-bottom: 15px;
-            border: 1px solid #475569;
-        }
-        .workout-panel.active { display: block; }
-        .workout-header {
-            display: flex; align-items: center; gap: 12px;
-            margin-bottom: 12px; flex-wrap: wrap;
-        }
-        .workout-header label { color: #94a3b8; font-size: 13px; }
-        .workout-header select {
-            background: #1e293b; color: #e2e8f0; border: 1px solid #475569;
-            border-radius: 4px; padding: 5px 10px; font-size: 13px;
-        }
-        .workout-header button {
-            background: #ef4444; color: #fff; border: none; border-radius: 4px;
-            padding: 5px 14px; font-size: 13px; cursor: pointer;
-        }
-        .workout-header button:hover { background: #dc2626; }
-        .workout-stats {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-            gap: 10px;
-        }
-        .workout-stat {
-            background: #1e293b; border-radius: 4px; padding: 10px; text-align: center;
-        }
-        .workout-stat .ws-label {
-            color: #94a3b8; font-size: 11px; text-transform: uppercase; margin-bottom: 4px;
-        }
-        .workout-stat .ws-value {
-            font-size: 28px; font-weight: bold; color: #60a5fa;
-        }
-        .workout-stat .ws-value.up   { color: #10b981; }
-        .workout-stat .ws-value.down { color: #f59e0b; }
-
-        .timestamp {
-            color: #64748b;
-            font-size: 11px;
-            margin-top: 5px;
-        }
-
-        .status-indicator {
-            display: inline-block;
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            margin-right: 8px;
-        }
-
-        .status-online {
-            background: #10b981;
-        }
-
-        .status-offline {
-            background: #ef4444;
-        }
-
-        /* Pipeline timing breakdown */
-        .timing-panel {
-            background: #334155; border-radius: 6px; padding: 12px;
-            margin-bottom: 15px; display: none;
-        }
+        /* Timing bar */
+        .timing-panel { display: none; margin-bottom: 8px; }
         .timing-panel.active { display: block; }
         .timing-panel h4 {
-            color: #94a3b8; font-size: 12px; text-transform: uppercase;
-            margin-bottom: 8px; letter-spacing: 0.5px;
+            color: #94a3b8; font-size: 10px; text-transform: uppercase;
+            margin-bottom: 4px; letter-spacing: 0.5px;
         }
         .timing-bar {
-            display: flex; height: 22px; border-radius: 3px; overflow: hidden;
-            margin-bottom: 6px; background: #1e293b;
+            display: flex; height: 16px; border-radius: 3px; overflow: hidden;
+            background: #1e293b; margin-bottom: 4px;
         }
         .timing-bar .seg {
             display: flex; align-items: center; justify-content: center;
-            font-size: 10px; font-weight: 600; color: #000;
+            font-size: 9px; font-weight: 600; color: #000;
             white-space: nowrap; overflow: hidden; min-width: 2px;
             transition: width 0.3s ease;
         }
         .timing-legend {
-            display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: #94a3b8;
+            display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; color: #94a3b8;
         }
-        .timing-legend span::before {
-            content: ''; display: inline-block; width: 8px; height: 8px;
-            border-radius: 2px; margin-right: 4px; vertical-align: middle;
+
+        /* Detection tags */
+        .detections {
+            display: flex; flex-wrap: wrap; gap: 6px; min-height: 20px;
         }
+        .det-tag {
+            background: #10b981; color: #000; padding: 3px 8px;
+            border-radius: 3px; font-size: 11px; font-weight: bold;
+        }
+        .det-tag.classify { background: #60a5fa; }
+        .no-det { color: #64748b; font-style: italic; font-size: 12px; }
+
+        /* ---- Sensor / system section ---- */
+        .bottom-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+        }
+        .card {
+            background: #1e293b; border-radius: 8px; padding: 14px;
+            border: 2px solid #334155;
+        }
+        .card h2 { color: #60a5fa; margin-bottom: 10px; font-size: 15px; }
+        .sensor-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+        }
+        .sensor-item { background: #334155; padding: 10px; border-radius: 4px; }
+        .sensor-type { color: #94a3b8; font-size: 11px; text-transform: uppercase; margin-bottom: 3px; }
+        .sensor-value { color: #e2e8f0; font-size: 20px; font-weight: bold; }
+        .timestamp { color: #64748b; font-size: 10px; margin-top: 3px; }
+        .status-indicator { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+        .status-online  { background: #10b981; }
+        .status-offline { background: #ef4444; }
     </style>
 </head>
 <body>
     <div class="header">
         <h1>IoT Edge-to-Cloud Gateway</h1>
-        <p>Real-time monitoring of video and sensor data</p>
+        <p id="subtitle">Horizontal Scale — discovering AI instances...</p>
     </div>
 
-    <div class="dashboard">
-        <!-- Video & AI Section -->
-        <div class="card video-section">
-            <h2>
-                <span class="status-indicator" id="videoStatus"></span>
-                Video Stream & AI
-                <span id="modelInfo" style="font-size: 12px; color: #94a3b8; font-weight: normal; margin-left: 8px;"></span>
-            </h2>
-            
-            <div class="video-container">
-                <img id="videoFeed" src="" alt="Loading video..." style="display: none;">
-                <canvas id="bboxCanvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></canvas>
-                <div class="no-data" id="noVideo">Connecting to stream...</div>
-            </div>
+    <div id="panelGrid" class="panel-grid"></div>
 
-            <div class="stats">
-                <div class="stat-box">
-                    <div class="stat-label">Video FPS</div>
-                    <div class="stat-value" id="fps">0</div>
-                </div>
-                <div class="stat-box">
-                    <div class="stat-label">AI Inference</div>
-                    <div class="stat-value" id="latency">-</div>
-                </div>
-                <div class="stat-box">
-                    <div class="stat-label">Frames</div>
-                    <div class="stat-value" id="frameCount">0</div>
-                </div>
-            </div>
-
-            <!-- Pipeline timing breakdown -->
-            <div class="timing-panel" id="timingPanel">
-                <h4>⏱ Pipeline Timing Breakdown</h4>
-                <div class="timing-bar" id="timingBar"></div>
-                <div class="timing-legend" id="timingLegend"></div>
-            </div>
-
-            <!-- Workout / AI Gym panel (visible only in pose mode) -->
-            <div class="workout-panel" id="workoutPanel">
-                <div class="workout-header">
-                    <label>🏋️ Exercise:</label>
-                    <select id="exerciseSelect">
-                        <option value="off">Off</option>
-                        <option value="pushup">Push-ups</option>
-                        <option value="squat">Squats</option>
-                    </select>
-                    <button id="resetRepsBtn">Reset reps</button>
-                </div>
-                <div class="workout-stats" id="workoutStats">
-                    <div class="workout-stat">
-                        <div class="ws-label">Reps</div>
-                        <div class="ws-value" id="wsReps">0</div>
-                    </div>
-                    <div class="workout-stat">
-                        <div class="ws-label">Stage</div>
-                        <div class="ws-value" id="wsStage">-</div>
-                    </div>
-                    <div class="workout-stat">
-                        <div class="ws-label">Angle</div>
-                        <div class="ws-value" id="wsAngle">-</div>
-                    </div>
-                </div>
-            </div>
-
-            <h3 style="color: #60a5fa; font-size: 16px; margin-bottom: 10px;" id="aiSectionTitle">AI Results</h3>
-            <div class="detections" id="detections">
-                <span class="no-data">No objects detected</span>
-            </div>
-        </div>
-
-        <!-- Sensor Data Section -->
+    <div class="bottom-grid">
         <div class="card">
-            <h2>
-                <span class="status-indicator" id="sensorStatus"></span>
-                Sensor Data
-            </h2>
+            <h2><span class="status-indicator" id="sensorStatus"></span>Sensor Data</h2>
             <div class="sensor-grid" id="sensorData">
-                <div class="no-data">No sensor data</div>
+                <div class="no-det">No sensor data</div>
             </div>
         </div>
-
-        <!-- System Status Section -->
         <div class="card">
             <h2>System Status</h2>
             <div style="font-size: 13px; line-height: 1.8;">
-                <div style="margin-bottom: 8px;">
+                <div style="margin-bottom: 6px;">
                     <strong style="color: #94a3b8;">Gateway:</strong>
-                    <span id="gatewayStatus" style="color: #10b981;">Online</span>
+                    <span id="gatewayStatus" style="color: #10b981;">Checking...</span>
                 </div>
-                <div style="margin-bottom: 8px;">
-                    <strong style="color: #94a3b8;">AI Service:</strong>
-                    <span id="aiStatus" style="color: #10b981;">Online</span>
-                </div>
-                <div style="margin-bottom: 8px;">
+                <div style="margin-bottom: 6px;">
                     <strong style="color: #94a3b8;">MQTT Broker:</strong>
-                    <span id="mqttStatus" style="color: #10b981;">Connected</span>
+                    <span id="mqttStatus" style="color: #94a3b8;">Unknown</span>
                 </div>
                 <div>
-                    <strong style="color: #94a3b8;">Video Stream:</strong>
-                    <span id="streamStatus" style="color: #10b981;">Active</span>
+                    <strong style="color: #94a3b8;">AI Instances:</strong>
+                    <span id="aiInstanceCount" style="color: #60a5fa;">0 / 4</span>
                 </div>
             </div>
         </div>
     </div>
 
-    <script>
-        // ==================== Configuration ====================
-        
-        // Auto-detect URLs based on environment
-        const GATEWAY_URL = (window.GATEWAY_API_URL && window.GATEWAY_API_URL.trim().length > 0)
-            ? window.GATEWAY_API_URL.replace(/\/$/, '')
-            : '';
-        
-        // WebSocket URL for video and AI results
-        const WS_URL = GATEWAY_URL 
-            ? GATEWAY_URL.replace(/^http/, 'ws') + '/ws/video'
-            : `ws://${window.location.host}/ws/video`;
-        
-        // Intervals and settings
-        const SENSOR_POLL_INTERVAL = 2000;
-        const DETECTION_STICKY_MS = 3000;
-        const WS_RECONNECT_DELAY = 2000;
+<script>
+// ============================================================================
+// Configuration
+// ============================================================================
+const MAX_SLOTS = 4;
+const GATEWAY_URL = (window.GATEWAY_API_URL && window.GATEWAY_API_URL.trim().length > 0)
+    ? window.GATEWAY_API_URL.replace(/\/$/, '') : '';
+const SENSOR_POLL_INTERVAL = 2000;
+const WS_RECONNECT_DELAY   = 3000;
+const DETECTION_STICKY_MS   = 3000;
 
-        // State
-        let stickyDetections = new Map();
-        let currentOverlays = [];    // unified overlay data from AI result
-        let currentTask = 'detect';  // task type from server
-        let currentFrameW = 640;     // frame dimensions from server
-        let currentFrameH = 360;
-        let ws = null;
-        let wsConnected = false;
-        let frameCount = 0;
-        let lastFpsTime = Date.now();
-        let fpsFrameCount = 0;
-        let lastInferenceMs = 0;
+// COCO pose skeleton
+const POSE_SKELETON = [
+    [15,13],[13,11],[16,14],[14,12],[11,12],[5,11],[6,12],
+    [5,6],[5,7],[7,9],[6,8],[8,10],[1,2],[0,1],[0,2],[1,3],[2,4],
+];
+const POSE_COLORS = ['#ff0000','#ff4400','#ff8800','#ffcc00','#ccff00',
+    '#88ff00','#00ff00','#00ff88','#00ffcc','#00ccff','#0088ff','#0044ff',
+    '#0000ff','#4400ff','#8800ff','#cc00ff','#ff00cc'];
 
-        // COCO pose skeleton: pairs of keypoint indices to connect
-        const POSE_SKELETON = [
-            [15,13],[13,11],[16,14],[14,12],[11,12],  // legs
-            [5,11],[6,12],                             // torso
-            [5,6],                                     // shoulders
-            [5,7],[7,9],[6,8],[8,10],                  // arms
-            [1,2],[0,1],[0,2],[1,3],[2,4],             // face
-        ];
-        const POSE_COLORS = ['#ff0000','#ff4400','#ff8800','#ffcc00','#ccff00',
-                             '#88ff00','#00ff00','#00ff88','#00ffcc','#00ccff',
-                             '#0088ff','#0044ff','#0000ff','#4400ff','#8800ff',
-                             '#cc00ff','#ff00cc'];
+const TIMING_KEYS = [
+    { key: 'pipeWaitMs',  color: '#60a5fa', label: 'Pipe' },
+    { key: 'queueMs',     color: '#818cf8', label: 'Queue' },
+    { key: 'inferenceMs', color: '#f472b6', label: 'Infer' },
+    { key: 'parseMs',     color: '#fb923c', label: 'Parse' },
+    { key: 'encodeMs',    color: '#34d399', label: 'Encode' },
+    { key: 'broadcastMs', color: '#fbbf24', label: 'Bcast' },
+    { key: 'renderMs',    color: '#a78bfa', label: 'Render' },
+];
 
-        // ==================== Pipeline Timing Breakdown ====================
+// ============================================================================
+// VideoPanel — one per AI service slot
+// ============================================================================
+class VideoPanel {
+    constructor(slotId) {
+        this.slotId = slotId;
+        this.ws = null;
+        this.connected = false;
+        this.frameCount = 0;
+        this.fps = 0;
+        this.fpsFrameCount = 0;
+        this.lastFpsTime = Date.now();
+        this.overlays = [];
+        this.task = 'detect';
+        this.frameW = 640;
+        this.frameH = 360;
+        this.stickyDetections = new Map();
+        this.instanceLabel = `Slot ${slotId}`;
+        this.modelInfo = '';
+        this.lastTimingUpdate = 0;
 
-        const TIMING_COLORS = {
-            pipeWaitMs:  { color: '#60a5fa', label: 'Pipe Wait' },
-            queueMs:     { color: '#818cf8', label: 'Queue Wait' },
-            inferenceMs: { color: '#f472b6', label: 'Inference' },
-            parseMs:     { color: '#fb923c', label: 'Parse' },
-            encodeMs:    { color: '#34d399', label: 'Encode' },
-            broadcastMs: { color: '#fbbf24', label: 'Broadcast' },
-            renderMs:    { color: '#a78bfa', label: 'Browser Render' },
+        this._createDOM();
+        this.connect();
+    }
+
+    // ---- DOM creation ----
+    _createDOM() {
+        const el = document.createElement('div');
+        el.className = 'panel offline';
+        el.id = `panel-${this.slotId}`;
+        el.innerHTML = `
+            <div class="panel-header">
+                <span class="dot dot-offline" data-ref="dot"></span>
+                <span class="title" data-ref="title">Slot ${this.slotId}</span>
+                <span class="model-info" data-ref="modelInfo"></span>
+            </div>
+            <div class="video-wrap">
+                <img data-ref="img" style="display:none" alt="">
+                <canvas data-ref="canvas"></canvas>
+                <div class="placeholder" data-ref="placeholder">Connecting...</div>
+            </div>
+            <div class="stats-row">
+                <div class="stat"><div class="label">FPS</div><div class="value" data-ref="fps">0</div></div>
+                <div class="stat"><div class="label">Inference</div><div class="value" data-ref="latency">-</div></div>
+                <div class="stat"><div class="label">Frames</div><div class="value" data-ref="frames">0</div></div>
+            </div>
+            <div class="timing-panel" data-ref="timingPanel">
+                <h4>Pipeline Timing</h4>
+                <div class="timing-bar" data-ref="timingBar"></div>
+                <div class="timing-legend" data-ref="timingLegend"></div>
+            </div>
+            <div class="detections" data-ref="detections">
+                <span class="no-det">Waiting for data...</span>
+            </div>
+        `;
+        document.getElementById('panelGrid').appendChild(el);
+
+        // Collect refs
+        this.el = el;
+        this.refs = {};
+        el.querySelectorAll('[data-ref]').forEach(node => {
+            this.refs[node.getAttribute('data-ref')] = node;
+        });
+    }
+
+    // ---- WebSocket ----
+    connect() {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
+
+        const wsBase = GATEWAY_URL
+            ? GATEWAY_URL.replace(/^http/, 'ws')
+            : `ws://${window.location.host}`;
+        const url = `${wsBase}/ws/video/${this.slotId}`;
+
+        this.ws = new WebSocket(url);
+        this.ws.binaryType = 'arraybuffer';
+
+        this.ws.onopen = () => {
+            this.connected = true;
+            this._setOnline(true);
         };
 
-        let latestTiming = null;
-        let wsRecvTimestamp = 0;   // performance.now() when ai_result WS message arrived
-        let lastTimingUpdate = 0;  // throttle: last time we refreshed the timing panel
-        const TIMING_UPDATE_INTERVAL = 1000; // ms — update timing panel at most once per second
-
-        function updateTimingPanel(serverTiming, renderMs, recvToRenderMs) {
-            const now = performance.now();
-            if (now - lastTimingUpdate < TIMING_UPDATE_INTERVAL) return;
-            lastTimingUpdate = now;
-
-            const panel = document.getElementById('timingPanel');
-            panel.classList.add('active');
-
-            const timing = { ...serverTiming, renderMs: Math.round(renderMs * 10) / 10 };
-            latestTiming = timing;
-
-            // Calculate total for proportional bar
-            const keys = Object.keys(TIMING_COLORS);
-            const total = keys.reduce((s, k) => s + (timing[k] || 0), 0);
-            if (total <= 0) return;
-
-            const bar = document.getElementById('timingBar');
-            const legend = document.getElementById('timingLegend');
-
-            bar.innerHTML = keys.map(k => {
-                const ms = timing[k] || 0;
-                const pct = (ms / total * 100).toFixed(1);
-                const info = TIMING_COLORS[k];
-                const showLabel = parseFloat(pct) > 8;
-                return `<div class="seg" style="width:${pct}%;background:${info.color}" title="${info.label}: ${ms}ms">${showLabel ? ms.toFixed(1) : ''}</div>`;
-            }).join('');
-
-            // Server-side total (excludes browser render)
-            const serverTotal = keys
-                .filter(k => k !== 'renderMs')
-                .reduce((s, k) => s + (timing[k] || 0), 0);
-
-            legend.innerHTML = keys.map(k => {
-                const ms = timing[k] || 0;
-                const info = TIMING_COLORS[k];
-                return `<span style="--c:${info.color}"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${info.color};margin-right:4px;vertical-align:middle;"></span>${info.label}: ${ms.toFixed(1)}ms</span>`;
-            }).join('')
-                + `<span style="color:#e2e8f0;font-weight:600"> ∑ ${total.toFixed(1)}ms</span>`
-                + (recvToRenderMs > 0
-                    ? `<span style="color:#94a3b8;margin-left:8px">recv→render: ${recvToRenderMs.toFixed(1)}ms</span>`
-                    : '');
-        }
-
-        // ==================== AI Gym (Workout Monitoring) ====================
-
-        // Exercise definitions: which 3 COCO keypoints form the angle,
-        // and the up/down thresholds.
-        // COCO: 5=L_shoulder, 6=R_shoulder, 7=L_elbow, 8=R_elbow,
-        //       9=L_wrist, 10=R_wrist, 11=L_hip, 12=R_hip,
-        //       13=L_knee, 14=R_knee, 15=L_ankle, 16=R_ankle
-        const EXERCISES = {
-            pushup: {
-                label: 'Push-ups',
-                // Use both arms: we pick the side with higher avg confidence
-                sides: [
-                    { kpts: [5, 7, 9] },   // left: shoulder-elbow-wrist
-                    { kpts: [6, 8, 10] },  // right
-                ],
-                upAngle: 160, downAngle: 90,
-            },
-            squat: {
-                label: 'Squats',
-                sides: [
-                    { kpts: [11, 13, 15] }, // left: hip-knee-ankle
-                    { kpts: [12, 14, 16] }, // right
-                ],
-                upAngle: 160, downAngle: 90,
-            },
-        };
-
-        // Per-person state: { stage: 'up'|'down'|null, reps: N }
-        let gymPersonState = {};  // keyed by person index (simple, no tracking ID)
-        let gymExercise = 'off';  // current exercise key or 'off'
-        let gymLastAngle = null;  // for display
-        let gymLastStage = null;
-        let gymTotalReps = 0;
-
-        /** Calculate angle (in degrees) at point B given points A, B, C. */
-        function calcAngle(ax, ay, bx, by, cx, cy) {
-            const ba = { x: ax - bx, y: ay - by };
-            const bc = { x: cx - bx, y: cy - by };
-            const dot = ba.x * bc.x + ba.y * bc.y;
-            const magBA = Math.sqrt(ba.x * ba.x + ba.y * ba.y);
-            const magBC = Math.sqrt(bc.x * bc.x + bc.y * bc.y);
-            if (magBA === 0 || magBC === 0) return null;
-            let cosAngle = dot / (magBA * magBC);
-            cosAngle = Math.max(-1, Math.min(1, cosAngle)); // clamp
-            return (Math.acos(cosAngle) * 180) / Math.PI;
-        }
-
-        /** Pick the side (left/right) with higher average keypoint confidence. */
-        function pickBestSide(kps, sides) {
-            let bestSide = sides[0];
-            let bestConf = -1;
-            for (const side of sides) {
-                const indices = side.kpts;
-                if (indices.some(i => i >= kps.length)) continue;
-                const avgConf = indices.reduce((s, i) => s + (kps[i][2] || 0), 0) / indices.length;
-                if (avgConf > bestConf) {
-                    bestConf = avgConf;
-                    bestSide = side;
-                }
-            }
-            return { side: bestSide, conf: bestConf };
-        }
-
-        /** Process one person's keypoints through the rep state machine.
-         *  Returns { angle, stage, reps, kptIndices } or null. */
-        function processGymPerson(kps, personIdx) {
-            if (gymExercise === 'off') return null;
-            const ex = EXERCISES[gymExercise];
-            if (!ex) return null;
-
-            const { side, conf } = pickBestSide(kps, ex.sides);
-            if (conf < 0.3) return null; // not enough confidence
-
-            const [iA, iB, iC] = side.kpts;
-            if (iA >= kps.length || iB >= kps.length || iC >= kps.length) return null;
-            const [ax, ay, ac] = kps[iA];
-            const [bx, by, bc] = kps[iB];
-            const [cx, cy, cc] = kps[iC];
-            if (ac < 0.3 || bc < 0.3 || cc < 0.3) return null;
-
-            const angle = calcAngle(ax, ay, bx, by, cx, cy);
-            if (angle === null) return null;
-
-            // Per-person state
-            if (!gymPersonState[personIdx]) {
-                gymPersonState[personIdx] = { stage: null, reps: 0 };
-            }
-            const ps = gymPersonState[personIdx];
-
-            // State machine: up -> down -> up = 1 rep
-            if (angle > ex.upAngle) {
-                if (ps.stage === 'down') {
-                    ps.reps++;
-                }
-                ps.stage = 'up';
-            } else if (angle < ex.downAngle) {
-                ps.stage = 'down';
-            }
-
-            return { angle: Math.round(angle), stage: ps.stage, reps: ps.reps, kptIndices: side.kpts };
-        }
-
-        /** Update the workout stats panel with latest gym data. */
-        function updateGymUI() {
-            // Sum reps across all tracked people
-            gymTotalReps = Object.values(gymPersonState).reduce((s, p) => s + p.reps, 0);
-
-            document.getElementById('wsReps').textContent = gymTotalReps;
-
-            const stageEl = document.getElementById('wsStage');
-            if (gymLastStage) {
-                stageEl.textContent = gymLastStage === 'up' ? '▲ UP' : '▼ DOWN';
-                stageEl.className = 'ws-value ' + gymLastStage;
+        this.ws.onmessage = (event) => {
+            if (event.data instanceof ArrayBuffer) {
+                this._handleFrame(event.data);
             } else {
-                stageEl.textContent = '-';
-                stageEl.className = 'ws-value';
+                this._handleJson(JSON.parse(event.data));
             }
+        };
 
-            document.getElementById('wsAngle').textContent =
-                gymLastAngle !== null ? gymLastAngle + '°' : '-';
+        this.ws.onclose = () => {
+            this.connected = false;
+            this._setOnline(false);
+            setTimeout(() => this.connect(), WS_RECONNECT_DELAY);
+        };
+
+        this.ws.onerror = () => {}; // onclose fires after onerror
+    }
+
+    _setOnline(on) {
+        this.el.className = `panel ${on ? 'online' : 'offline'}`;
+        this.refs.dot.className = `dot ${on ? 'dot-online' : 'dot-offline'}`;
+        if (!on) {
+            this.refs.placeholder.textContent = 'Offline — reconnecting...';
+            this.refs.placeholder.style.display = 'flex';
+            this.refs.img.style.display = 'none';
         }
+        updateInstanceCount();
+    }
 
-        // Wire up exercise selector
-        document.getElementById('exerciseSelect').addEventListener('change', e => {
-            gymExercise = e.target.value;
-            gymPersonState = {};
-            gymLastAngle = null;
-            gymLastStage = null;
-            updateGymUI();
-        });
-        document.getElementById('resetRepsBtn').addEventListener('click', () => {
-            gymPersonState = {};
-            gymLastAngle = null;
-            gymLastStage = null;
-            updateGymUI();
-        });
+    // ---- Binary frame ----
+    _handleFrame(data) {
+        const jpegData = data.slice(8);
+        const blob = new Blob([jpegData], { type: 'image/jpeg' });
+        const img = this.refs.img;
 
-        // ==================== Canvas Overlay Drawing ====================
+        if (img.src && img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+        img.src = URL.createObjectURL(blob);
+        img.style.display = 'block';
+        this.refs.placeholder.style.display = 'none';
 
-        function drawOverlays() {
-            const canvas = document.getElementById('bboxCanvas');
-            const img = document.getElementById('videoFeed');
-            const ctx = canvas.getContext('2d');
+        img.onload = () => this._drawOverlays();
 
-            canvas.width = img.clientWidth;
-            canvas.height = img.clientHeight;
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        this.frameCount++;
+        this.fpsFrameCount++;
+        this.refs.frames.textContent = this.frameCount;
 
-            if (!currentOverlays || currentOverlays.length === 0) return;
+        const now = Date.now();
+        if (now - this.lastFpsTime >= 1000) {
+            this.fps = this.fpsFrameCount;
+            this.refs.fps.textContent = this.fps;
+            this.fpsFrameCount = 0;
+            this.lastFpsTime = now;
+        }
+    }
 
-            const scaleX = canvas.width / currentFrameW;
-            const scaleY = canvas.height / currentFrameH;
-
-            switch (currentTask) {
-                case 'detect':
-                    drawDetections(ctx, scaleX, scaleY);
-                    break;
-                case 'segment':
-                    drawSegmentations(ctx, scaleX, scaleY);
-                    break;
-                case 'pose':
-                    drawPoses(ctx, scaleX, scaleY);
-                    break;
-                case 'obb':
-                    drawOBBs(ctx, scaleX, scaleY);
-                    break;
-                // classify has no canvas drawing
+    // ---- JSON messages ----
+    _handleJson(data) {
+        if (data.type === 'connected') {
+            this.instanceLabel = data.instanceLabel || `Slot ${this.slotId}`;
+            this.refs.title.textContent = this.instanceLabel;
+            if (data.task) this.task = data.task;
+            if (data.modelPath) {
+                this.refs.modelInfo.textContent =
+                    `[${data.task || 'detect'}] ${data.modelPath.split('/').pop()}`;
             }
+            return;
+        }
+        if (data.type === 'ai_result') {
+            this._handleAiResult(data);
+        }
+    }
+
+    _handleAiResult(data) {
+        const now = Date.now();
+        const wsRecv = performance.now();
+
+        if (data.task) this.task = data.task;
+        if (data.frameWidth) this.frameW = data.frameWidth;
+        if (data.frameHeight) this.frameH = data.frameHeight;
+
+        this.refs.latency.textContent = (data.inferenceMs || 0) + 'ms';
+
+        // Model info line
+        const taskLabels = {detect:'Detect', segment:'Segment', pose:'Pose', classify:'Classify', obb:'OBB'};
+        const modelName = (data.modelPath || '').split('/').pop();
+        this.refs.modelInfo.textContent = `[${taskLabels[this.task] || this.task}] ${modelName}`;
+
+        const aiData = data.aiResult || {};
+
+        // Classifications (no overlays)
+        if (this.task === 'classify') {
+            this.overlays = [];
+            this._drawOverlays();
+            if (data.timing) this._updateTiming(data.timing, 0, wsRecv);
+            if (aiData.classifications && aiData.classifications.length > 0) {
+                this.refs.detections.innerHTML = aiData.classifications
+                    .map(c => `<span class="det-tag classify">${c.label} (${(c.confidence*100).toFixed(0)}%)</span>`)
+                    .join('');
+            } else {
+                this.refs.detections.innerHTML = '<span class="no-det">No classification</span>';
+            }
+            return;
         }
 
-        function drawDetections(ctx, scaleX, scaleY) {
-            currentOverlays.forEach(det => {
-                if (!det.bbox) return;
-                const [x1, y1, x2, y2] = det.bbox;
-                const x = x1 * scaleX, y = y1 * scaleY;
-                const w = (x2 - x1) * scaleX, h = (y2 - y1) * scaleY;
+        // Detection / Segment / Pose / OBB
+        let renderMs = 0;
+        if (aiData.detections && aiData.detections.length > 0) {
+            this.overlays = aiData.detections;
+            const t0 = performance.now();
+            this._drawOverlays();
+            renderMs = performance.now() - t0;
 
-                ctx.strokeStyle = '#00ff00';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(x, y, w, h);
-
-                const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
-                ctx.font = '14px Arial';
-                const tw = ctx.measureText(label).width;
-                ctx.fillStyle = '#00ff00';
-                ctx.fillRect(x, y - 20, tw + 8, 20);
-                ctx.fillStyle = '#000';
-                ctx.fillText(label, x + 4, y - 5);
-            });
-        }
-
-        function drawSegmentations(ctx, scaleX, scaleY) {
-            const colors = ['#00ff00','#ff00ff','#00ffff','#ffff00','#ff8800','#8800ff'];
-            currentOverlays.forEach((det, idx) => {
-                const color = colors[idx % colors.length];
-
-                // Draw mask polygon
-                if (det.mask && det.mask.length > 2) {
-                    ctx.beginPath();
-                    ctx.moveTo(det.mask[0][0] * scaleX, det.mask[0][1] * scaleY);
-                    for (let i = 1; i < det.mask.length; i++) {
-                        ctx.lineTo(det.mask[i][0] * scaleX, det.mask[i][1] * scaleY);
-                    }
-                    ctx.closePath();
-                    ctx.fillStyle = color + '40'; // 25% opacity
-                    ctx.fill();
-                    ctx.strokeStyle = color;
-                    ctx.lineWidth = 2;
-                    ctx.stroke();
-                }
-
-                // Draw bbox + label
-                if (det.bbox) {
-                    const [x1, y1, x2, y2] = det.bbox;
-                    const x = x1 * scaleX, y = y1 * scaleY;
-                    ctx.strokeStyle = color;
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(x, y, (x2 - x1) * scaleX, (y2 - y1) * scaleY);
-
-                    const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
-                    ctx.font = '13px Arial';
-                    const tw = ctx.measureText(label).width;
-                    ctx.fillStyle = color;
-                    ctx.fillRect(x, y - 18, tw + 6, 18);
-                    ctx.fillStyle = '#000';
-                    ctx.fillText(label, x + 3, y - 4);
-                }
-            });
-        }
-
-        function drawPoses(ctx, scaleX, scaleY) {
-            currentOverlays.forEach((det, personIdx) => {
-                // Draw bbox
-                if (det.bbox) {
-                    const [x1, y1, x2, y2] = det.bbox;
-                    ctx.strokeStyle = '#00ff00';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(x1 * scaleX, y1 * scaleY,
-                                   (x2 - x1) * scaleX, (y2 - y1) * scaleY);
-                }
-
-                if (!det.keypoints) return;
-                const kps = det.keypoints; // [[x,y,conf], ...]
-
-                // Draw skeleton lines
-                POSE_SKELETON.forEach(([a, b], i) => {
-                    if (a >= kps.length || b >= kps.length) return;
-                    const [ax, ay, ac] = kps[a];
-                    const [bx, by, bc] = kps[b];
-                    if (ac < 0.3 || bc < 0.3) return;
-                    ctx.beginPath();
-                    ctx.moveTo(ax * scaleX, ay * scaleY);
-                    ctx.lineTo(bx * scaleX, by * scaleY);
-                    ctx.strokeStyle = POSE_COLORS[i % POSE_COLORS.length];
-                    ctx.lineWidth = 2;
-                    ctx.stroke();
+            aiData.detections.forEach(det => {
+                this.stickyDetections.set(det.label, {
+                    confidence: det.confidence, timestamp: now,
+                    count: (this.stickyDetections.get(det.label)?.count || 0) + 1,
                 });
-
-                // Draw keypoint dots
-                kps.forEach(([x, y, conf], i) => {
-                    if (conf < 0.3) return;
-                    ctx.beginPath();
-                    ctx.arc(x * scaleX, y * scaleY, 4, 0, 2 * Math.PI);
-                    ctx.fillStyle = POSE_COLORS[i % POSE_COLORS.length];
-                    ctx.fill();
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = 1;
-                    ctx.stroke();
-                });
-
-                // ---- AI Gym: angle arc + rep label ----
-                const gymResult = processGymPerson(kps, personIdx);
-                if (gymResult) {
-                    gymLastAngle = gymResult.angle;
-                    gymLastStage = gymResult.stage;
-
-                    const [iA, iB, iC] = gymResult.kptIndices;
-                    const bx = kps[iB][0] * scaleX, by = kps[iB][1] * scaleY;
-                    const ax = kps[iA][0] * scaleX, ay = kps[iA][1] * scaleY;
-                    const cx = kps[iC][0] * scaleX, cy = kps[iC][1] * scaleY;
-
-                    // Draw angle arc at the joint (point B)
-                    const angBA = Math.atan2(ay - by, ax - bx);
-                    const angBC = Math.atan2(cy - by, cx - bx);
-                    const arcColor = gymResult.stage === 'down' ? '#f59e0b' : '#10b981';
-                    ctx.beginPath();
-                    ctx.arc(bx, by, 28, Math.min(angBA, angBC), Math.max(angBA, angBC));
-                    ctx.strokeStyle = arcColor;
-                    ctx.lineWidth = 3;
-                    ctx.stroke();
-
-                    // Highlight the 3 keypoints used
-                    [iA, iB, iC].forEach(ki => {
-                        const px = kps[ki][0] * scaleX, py = kps[ki][1] * scaleY;
-                        ctx.beginPath();
-                        ctx.arc(px, py, 7, 0, 2 * Math.PI);
-                        ctx.strokeStyle = arcColor;
-                        ctx.lineWidth = 3;
-                        ctx.stroke();
-                    });
-
-                    // Angle + rep label near the joint
-                    const labelText = `${gymResult.angle}° | Reps: ${gymResult.reps}`;
-                    ctx.font = 'bold 14px Arial';
-                    const tw = ctx.measureText(labelText).width;
-                    const lx = bx + 14, ly = by - 14;
-                    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-                    ctx.fillRect(lx - 2, ly - 14, tw + 8, 20);
-                    ctx.fillStyle = arcColor;
-                    ctx.fillText(labelText, lx + 2, ly);
-                }
             });
-
-            // Update the stats panel
-            if (gymExercise !== 'off') updateGymUI();
+        } else {
+            this.overlays = [];
+            const t0 = performance.now();
+            this._drawOverlays();
+            renderMs = performance.now() - t0;
         }
 
-        function drawOBBs(ctx, scaleX, scaleY) {
-            currentOverlays.forEach(det => {
-                if (!det.corners || det.corners.length < 4) return;
-                const pts = det.corners;
+        if (data.timing) this._updateTiming(data.timing, renderMs, wsRecv);
 
+        // Clean old detections
+        for (const [label, info] of this.stickyDetections.entries()) {
+            if (now - info.timestamp > DETECTION_STICKY_MS) this.stickyDetections.delete(label);
+        }
+
+        // Display detection tags
+        if (this.stickyDetections.size > 0) {
+            this.refs.detections.innerHTML = Array.from(this.stickyDetections.entries())
+                .map(([label, info]) => {
+                    const conf = (info.confidence * 100).toFixed(0);
+                    return `<span class="det-tag">${label} (${conf}%)</span>`;
+                }).join('');
+        } else {
+            this.refs.detections.innerHTML = '<span class="no-det">No detections</span>';
+        }
+    }
+
+    // ---- Timing breakdown ----
+    _updateTiming(serverTiming, renderMs, wsRecv) {
+        const now = performance.now();
+        if (now - this.lastTimingUpdate < 1000) return;
+        this.lastTimingUpdate = now;
+
+        this.refs.timingPanel.classList.add('active');
+        const timing = { ...serverTiming, renderMs: Math.round(renderMs * 10) / 10 };
+        const total = TIMING_KEYS.reduce((s, t) => s + (timing[t.key] || 0), 0);
+        if (total <= 0) return;
+
+        this.refs.timingBar.innerHTML = TIMING_KEYS.map(t => {
+            const ms = timing[t.key] || 0;
+            const pct = (ms / total * 100).toFixed(1);
+            const show = parseFloat(pct) > 10;
+            return `<div class="seg" style="width:${pct}%;background:${t.color}" title="${t.label}: ${ms}ms">${show ? ms.toFixed(0) : ''}</div>`;
+        }).join('');
+
+        this.refs.timingLegend.innerHTML = TIMING_KEYS.map(t => {
+            const ms = timing[t.key] || 0;
+            return `<span><span style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${t.color};margin-right:3px;vertical-align:middle;"></span>${t.label}: ${ms.toFixed(1)}ms</span>`;
+        }).join('') + `<span style="color:#e2e8f0;font-weight:600"> = ${total.toFixed(0)}ms</span>`;
+    }
+
+    // ---- Canvas overlays ----
+    _drawOverlays() {
+        const canvas = this.refs.canvas;
+        const img = this.refs.img;
+        const ctx = canvas.getContext('2d');
+        canvas.width = img.clientWidth;
+        canvas.height = img.clientHeight;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (!this.overlays || this.overlays.length === 0) return;
+
+        const sx = canvas.width / this.frameW;
+        const sy = canvas.height / this.frameH;
+
+        switch (this.task) {
+            case 'detect':  this._drawDetect(ctx, sx, sy); break;
+            case 'segment': this._drawSegment(ctx, sx, sy); break;
+            case 'pose':    this._drawPose(ctx, sx, sy); break;
+            case 'obb':     this._drawOBB(ctx, sx, sy); break;
+        }
+    }
+
+    _drawDetect(ctx, sx, sy) {
+        this.overlays.forEach(det => {
+            if (!det.bbox) return;
+            const [x1, y1, x2, y2] = det.bbox;
+            ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 2;
+            ctx.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
+
+            const label = `${det.label} ${(det.confidence*100).toFixed(0)}%`;
+            ctx.font = '12px Arial';
+            const tw = ctx.measureText(label).width;
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(x1*sx, y1*sy - 16, tw + 6, 16);
+            ctx.fillStyle = '#000';
+            ctx.fillText(label, x1*sx + 3, y1*sy - 3);
+        });
+    }
+
+    _drawSegment(ctx, sx, sy) {
+        const colors = ['#00ff00','#ff00ff','#00ffff','#ffff00','#ff8800','#8800ff'];
+        this.overlays.forEach((det, idx) => {
+            const color = colors[idx % colors.length];
+            if (det.mask && det.mask.length > 2) {
                 ctx.beginPath();
-                ctx.moveTo(pts[0][0] * scaleX, pts[0][1] * scaleY);
-                for (let i = 1; i < pts.length; i++) {
-                    ctx.lineTo(pts[i][0] * scaleX, pts[i][1] * scaleY);
-                }
+                ctx.moveTo(det.mask[0][0]*sx, det.mask[0][1]*sy);
+                for (let i = 1; i < det.mask.length; i++) ctx.lineTo(det.mask[i][0]*sx, det.mask[i][1]*sy);
                 ctx.closePath();
-                ctx.strokeStyle = '#00ff00';
-                ctx.lineWidth = 2;
-                ctx.stroke();
-
-                // Label at first corner
-                const label = `${det.label} ${(det.confidence * 100).toFixed(0)}%`;
-                ctx.font = '13px Arial';
+                ctx.fillStyle = color + '40'; ctx.fill();
+                ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+            }
+            if (det.bbox) {
+                const [x1,y1,x2,y2] = det.bbox;
+                ctx.strokeStyle = color; ctx.lineWidth = 1;
+                ctx.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
+                const label = `${det.label} ${(det.confidence*100).toFixed(0)}%`;
+                ctx.font = '11px Arial';
                 const tw = ctx.measureText(label).width;
-                const lx = pts[0][0] * scaleX, ly = pts[0][1] * scaleY;
-                ctx.fillStyle = '#00ff00';
-                ctx.fillRect(lx, ly - 18, tw + 6, 18);
-                ctx.fillStyle = '#000';
-                ctx.fillText(label, lx + 3, ly - 4);
-            });
-        }
-
-        // ==================== WebSocket Implementation ====================
-        
-        function connectWebSocket() {
-            if (ws && ws.readyState === WebSocket.OPEN) return;
-            
-            console.log('[WS] Connecting to:', WS_URL);
-            ws = new WebSocket(WS_URL);
-            ws.binaryType = 'arraybuffer';
-            
-            ws.onopen = () => {
-                console.log('[WS] Connected');
-                wsConnected = true;
-                updateVideoStatus(true);
-                document.getElementById('aiStatus').textContent = 'Online';
-                document.getElementById('aiStatus').style.color = '#10b981';
-            };
-            
-            ws.onmessage = (event) => {
-                if (event.data instanceof ArrayBuffer) {
-                    handleBinaryFrame(event.data);
-                } else {
-                    handleJsonMessage(JSON.parse(event.data));
-                }
-            };
-            
-            ws.onclose = () => {
-                console.log('[WS] Disconnected');
-                wsConnected = false;
-                updateVideoStatus(false);
-                setTimeout(connectWebSocket, WS_RECONNECT_DELAY);
-            };
-            
-            ws.onerror = (error) => {
-                console.error('[WS] Error:', error);
-            };
-        }
-        
-        function handleBinaryFrame(data) {
-            // Binary frame: 8-byte header + JPEG data
-            const view = new DataView(data);
-            const jpegData = data.slice(8);
-            const blob = new Blob([jpegData], { type: 'image/jpeg' });
-            
-            const img = document.getElementById('videoFeed');
-            
-            if (img.src.startsWith('blob:')) {
-                URL.revokeObjectURL(img.src);
+                ctx.fillStyle = color; ctx.fillRect(x1*sx, y1*sy-14, tw+4, 14);
+                ctx.fillStyle = '#000'; ctx.fillText(label, x1*sx+2, y1*sy-2);
             }
-            
-            img.src = URL.createObjectURL(blob);
-            img.style.display = 'block';
-            document.getElementById('noVideo').style.display = 'none';
-            
-            img.onload = () => drawOverlays();
-            
-            // Update FPS counter
-            frameCount++;
-            fpsFrameCount++;
-            document.getElementById('frameCount').textContent = frameCount;
-            
-            const now = Date.now();
-            if (now - lastFpsTime >= 1000) {
-                document.getElementById('fps').textContent = fpsFrameCount;
-                fpsFrameCount = 0;
-                lastFpsTime = now;
-            }
-        }
-        
-        function handleJsonMessage(data) {
-            switch (data.type) {
-                case 'connected':
-                    console.log('[WS] Session:', data.sessionId);
-                    break;
-                    
-                case 'ai_result':
-                    wsRecvTimestamp = performance.now();
-                    handleAiResult(data);
-                    break;
-                    
-                case 'metrics':
-                    // Server metrics - can display if needed
-                    break;
-            }
-        }
-        
-        function handleAiResult(data) {
-            const container = document.getElementById('detections');
-            const now = Date.now();
-
-            lastInferenceMs = data.inferenceMs || 0;
-            document.getElementById('latency').textContent = lastInferenceMs + 'ms';
-
-            // Update task + frame dimensions from server
-            if (data.task) currentTask = data.task;
-            if (data.frameWidth) currentFrameW = data.frameWidth;
-            if (data.frameHeight) currentFrameH = data.frameHeight;
-
-            // Show model info
-            const taskLabels = {detect:'Detection', segment:'Segmentation', pose:'Pose', classify:'Classification', obb:'OBB'};
-            const modelName = (data.modelPath || '').split('/').pop();
-            document.getElementById('modelInfo').textContent =
-                `[${taskLabels[currentTask] || currentTask}] ${modelName}`;
-            document.getElementById('aiSectionTitle').textContent =
-                `AI ${taskLabels[currentTask] || 'Results'}`;
-
-            // Show workout panel only for pose task
-            const wp = document.getElementById('workoutPanel');
-            if (currentTask === 'pose') {
-                wp.classList.add('active');
-            } else {
-                wp.classList.remove('active');
-                gymExercise = 'off';
-                document.getElementById('exerciseSelect').value = 'off';
-            }
-
-            const aiData = data.aiResult || {};
-
-            if (currentTask === 'classify') {
-                // Classification: no overlays, show class list
-                currentOverlays = [];
-                const t0c = performance.now();
-                drawOverlays();
-                const renderMsC = performance.now() - t0c;
-                const recvToRenderC = performance.now() - wsRecvTimestamp;
-                if (data.timing) updateTimingPanel(data.timing, renderMsC, recvToRenderC);
-                if (aiData.classifications && aiData.classifications.length > 0) {
-                    container.innerHTML = aiData.classifications
-                        .map(c => `<span class="detection-tag" style="background:#60a5fa">
-                            ${c.label} (${(c.confidence * 100).toFixed(0)}%)
-                        </span>`).join('');
-                } else {
-                    container.innerHTML = '<span style="color: #64748b; font-style: italic;">No classification</span>';
-                }
-                return;
-            }
-
-            // Detection / Segmentation / Pose / OBB
-            let renderMs = 0;
-            if (aiData.detections && aiData.detections.length > 0) {
-                currentOverlays = aiData.detections;
-                const t0r = performance.now();
-                drawOverlays();
-                renderMs = performance.now() - t0r;
-
-                aiData.detections.forEach(det => {
-                    stickyDetections.set(det.label, {
-                        confidence: det.confidence,
-                        timestamp: now,
-                        count: (stickyDetections.get(det.label)?.count || 0) + 1
-                    });
-                });
-            } else {
-                currentOverlays = [];
-                const t0r = performance.now();
-                drawOverlays();
-                renderMs = performance.now() - t0r;
-            }
-            const recvToRender = performance.now() - wsRecvTimestamp;
-            if (data.timing) updateTimingPanel(data.timing, renderMs, recvToRender);
-
-            // Clean old detections
-            for (let [label, info] of stickyDetections.entries()) {
-                if (now - info.timestamp > DETECTION_STICKY_MS) {
-                    stickyDetections.delete(label);
-                }
-            }
-
-            displayDetections(container, now);
-        }
-        
-        function displayDetections(container, now) {
-            if (stickyDetections.size > 0) {
-                container.innerHTML = Array.from(stickyDetections.entries())
-                    .map(([label, info]) => {
-                        const ageSeconds = ((now - info.timestamp) / 1000).toFixed(1);
-                        const confidence = (info.confidence * 100).toFixed(0);
-                        const opacity = 1 - (now - info.timestamp) / DETECTION_STICKY_MS * 0.5;
-                        return `<span class="detection-tag" style="opacity: ${opacity}">
-                            ${label} (${confidence}%) - ${ageSeconds}s ago
-                        </span>`;
-                    }).join('');
-            } else {
-                container.innerHTML = '<span style="color: #64748b; font-style: italic;">No objects detected</span>';
-            }
-        }
-
-        // ==================== UI Updates ====================
-        
-        function updateVideoStatus(online) {
-            document.getElementById('videoStatus').className = 
-                'status-indicator ' + (online ? 'status-online' : 'status-offline');
-            document.getElementById('streamStatus').textContent = 
-                online ? 'Active (WebSocket)' : 'Disconnected';
-            document.getElementById('streamStatus').style.color = 
-                online ? '#10b981' : '#ef4444';
-        }
-
-        function updateSensors() {
-            fetch(`${GATEWAY_URL}/api/sensors/latest`)
-                .then(response => response.json())
-                .then(data => {
-                    const container = document.getElementById('sensorData');
-                    if (Object.keys(data).length > 0) {
-                        container.innerHTML = Object.entries(data).map(([type, reading]) => {
-                            const payload = JSON.parse(reading.payload);
-                            const value = payload[type] || 'N/A';
-                            const unit = payload.unit || '';
-                            const timestamp = new Date(reading.timestamp).toLocaleTimeString();
-                            
-                            return `
-                                <div class="sensor-item">
-                                    <div class="sensor-type">${type}</div>
-                                    <div class="sensor-value">${value}${unit}</div>
-                                    <div class="timestamp">${timestamp}</div>
-                                </div>
-                            `;
-                        }).join('');
-                        document.getElementById('sensorStatus').className = 'status-indicator status-online';
-                        document.getElementById('mqttStatus').textContent = 'Connected';
-                        document.getElementById('mqttStatus').style.color = '#10b981';
-                    } else {
-                        container.innerHTML = '<div class="no-data">No sensor data</div>';
-                        document.getElementById('sensorStatus').className = 'status-indicator status-offline';
-                    }
-                })
-                .catch(() => {
-                    document.getElementById('sensorStatus').className = 'status-indicator status-offline';
-                    document.getElementById('mqttStatus').textContent = 'Disconnected';
-                    document.getElementById('mqttStatus').style.color = '#ef4444';
-                });
-        }
-
-        // ==================== Initialization ====================
-        
-        // Check gateway status
-        fetch(`${GATEWAY_URL}/api/video/status`)
-            .then(response => response.json())
-            .then(data => {
-                document.getElementById('gatewayStatus').textContent = 'Online';
-                document.getElementById('gatewayStatus').style.color = '#10b981';
-                console.log('[Init] Gateway status:', data);
-            })
-            .catch(() => {
-                document.getElementById('gatewayStatus').textContent = 'Offline';
-                document.getElementById('gatewayStatus').style.color = '#ef4444';
-            });
-
-        // Redraw boxes when window resizes
-        window.addEventListener('resize', () => {
-            requestAnimationFrame(drawOverlays);
         });
-        
-        // Start WebSocket connection
-        console.log('[Init] Dashboard starting...');
-        console.log('[Init] WebSocket URL:', WS_URL);
-        connectWebSocket();
-        
-        // Sensor polling
-        setInterval(updateSensors, SENSOR_POLL_INTERVAL);
-        updateSensors();
-    </script>
+    }
+
+    _drawPose(ctx, sx, sy) {
+        this.overlays.forEach(det => {
+            if (det.bbox) {
+                const [x1,y1,x2,y2] = det.bbox;
+                ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 1;
+                ctx.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
+            }
+            if (!det.keypoints) return;
+            const kps = det.keypoints;
+
+            // Skeleton lines
+            POSE_SKELETON.forEach(([a,b], i) => {
+                if (a >= kps.length || b >= kps.length) return;
+                if (kps[a][2] < 0.3 || kps[b][2] < 0.3) return;
+                ctx.beginPath();
+                ctx.moveTo(kps[a][0]*sx, kps[a][1]*sy);
+                ctx.lineTo(kps[b][0]*sx, kps[b][1]*sy);
+                ctx.strokeStyle = POSE_COLORS[i % POSE_COLORS.length];
+                ctx.lineWidth = 2; ctx.stroke();
+            });
+
+            // Keypoint dots
+            kps.forEach(([x, y, conf], i) => {
+                if (conf < 0.3) return;
+                ctx.beginPath();
+                ctx.arc(x*sx, y*sy, 3, 0, 2*Math.PI);
+                ctx.fillStyle = POSE_COLORS[i % POSE_COLORS.length];
+                ctx.fill();
+                ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
+            });
+        });
+    }
+
+    _drawOBB(ctx, sx, sy) {
+        this.overlays.forEach(det => {
+            if (!det.corners || det.corners.length < 4) return;
+            const pts = det.corners;
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0]*sx, pts[0][1]*sy);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0]*sx, pts[i][1]*sy);
+            ctx.closePath();
+            ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 2; ctx.stroke();
+
+            const label = `${det.label} ${(det.confidence*100).toFixed(0)}%`;
+            ctx.font = '11px Arial';
+            const tw = ctx.measureText(label).width;
+            ctx.fillStyle = '#00ff00'; ctx.fillRect(pts[0][0]*sx, pts[0][1]*sy-14, tw+4, 14);
+            ctx.fillStyle = '#000'; ctx.fillText(label, pts[0][0]*sx+2, pts[0][1]*sy-2);
+        });
+    }
+}
+
+// ============================================================================
+// Global: panel management + sensors
+// ============================================================================
+const panels = [];
+
+for (let i = 0; i < MAX_SLOTS; i++) {
+    panels.push(new VideoPanel(i));
+}
+
+function updateInstanceCount() {
+    const online = panels.filter(p => p.connected).length;
+    document.getElementById('aiInstanceCount').textContent = `${online} / ${MAX_SLOTS}`;
+    document.getElementById('subtitle').textContent =
+        online > 0
+            ? `Horizontal Scale — ${online} AI instance${online > 1 ? 's' : ''} active`
+            : 'Horizontal Scale — discovering AI instances...';
+}
+
+// Redraw all canvases on resize
+window.addEventListener('resize', () => {
+    requestAnimationFrame(() => panels.forEach(p => p._drawOverlays()));
+});
+
+// ---- Sensor polling (unchanged) ----
+function updateSensors() {
+    fetch(`${GATEWAY_URL}/api/sensors/latest`)
+        .then(r => r.json())
+        .then(data => {
+            const container = document.getElementById('sensorData');
+            if (Object.keys(data).length > 0) {
+                container.innerHTML = Object.entries(data).map(([type, reading]) => {
+                    const payload = JSON.parse(reading.payload);
+                    const value = payload[type] || 'N/A';
+                    const unit = payload.unit || '';
+                    const ts = new Date(reading.timestamp).toLocaleTimeString();
+                    return `<div class="sensor-item">
+                        <div class="sensor-type">${type}</div>
+                        <div class="sensor-value">${value}${unit}</div>
+                        <div class="timestamp">${ts}</div>
+                    </div>`;
+                }).join('');
+                document.getElementById('sensorStatus').className = 'status-indicator status-online';
+                document.getElementById('mqttStatus').textContent = 'Connected';
+                document.getElementById('mqttStatus').style.color = '#10b981';
+            } else {
+                container.innerHTML = '<div class="no-det">No sensor data</div>';
+                document.getElementById('sensorStatus').className = 'status-indicator status-offline';
+            }
+        })
+        .catch(() => {
+            document.getElementById('sensorStatus').className = 'status-indicator status-offline';
+            document.getElementById('mqttStatus').textContent = 'Disconnected';
+            document.getElementById('mqttStatus').style.color = '#ef4444';
+        });
+}
+
+// Gateway health
+fetch(`${GATEWAY_URL}/api/video/status`)
+    .then(r => r.json())
+    .then(() => {
+        document.getElementById('gatewayStatus').textContent = 'Online';
+        document.getElementById('gatewayStatus').style.color = '#10b981';
+    })
+    .catch(() => {
+        document.getElementById('gatewayStatus').textContent = 'Offline';
+        document.getElementById('gatewayStatus').style.color = '#ef4444';
+    });
+
+setInterval(updateSensors, SENSOR_POLL_INTERVAL);
+updateSensors();
+</script>
 </body>
 </html>

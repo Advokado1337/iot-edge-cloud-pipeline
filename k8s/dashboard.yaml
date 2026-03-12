@@ -30,9 +30,17 @@ spec:
               cpu: "500m"
           env:
             - name: GATEWAY_HOST
-              value: iot-gateway
-            - name: VIDEO_AI_HOST
-              value: iot-video-ai-service
+              value: iot-gateway.ed5ge-rise-default.svc.cluster.local
+            # Video AI slots — use FQDNs for nginx resolver.
+            # Set unused slots to "_unused" (DNS lookup fails -> 502 -> dashboard shows offline)
+            - name: VAI_HOST_0
+              value: iot-vai-0.ed5ge-rise-default.svc.cluster.local
+            - name: VAI_HOST_1
+              value: iot-vai-1.ed5ge-rise-default.svc.cluster.local
+            - name: VAI_HOST_2
+              value: iot-vai-2.ed5ge-rise-default.svc.cluster.local
+            - name: VAI_HOST_3
+              value: iot-vai-3.ed5ge-rise-default.svc.cluster.local
 ---
 apiVersion: v1
 kind: Service

@@ -47,6 +47,8 @@ except Exception:
 # Configuration from environment
 # ---------------------------------------------------------------------------
 RTSP_URL        = os.environ.get('RTSP_URL', 'rtsp://iot-mediamtx:8554/drone')
+INSTANCE_ID     = os.environ.get('INSTANCE_ID', '0')
+INSTANCE_LABEL  = os.environ.get('INSTANCE_LABEL', 'Video AI')
 MODEL_PATH      = os.environ.get('MODEL_PATH', 'yolov5nu.pt')
 MODEL_CONF      = float(os.environ.get('MODEL_CONF', '0.25'))
 MODEL_MAX_DET   = int(os.environ.get('MODEL_MAX_DET', '20'))
@@ -399,6 +401,8 @@ class VideoAIService:
             # ---- build JSON payload ----
             ai_result = {
                 "type": "ai_result",
+                "instanceId": INSTANCE_ID,
+                "instanceLabel": INSTANCE_LABEL,
                 "task": self.model_task,
                 "modelPath": MODEL_PATH,
                 "inferenceMs": round(inference_ms, 1),
@@ -609,7 +613,11 @@ class VideoAIService:
         logger.info(f"WS client connected: {request.remote}")
         await ws.send_str(json.dumps({
             "type": "connected",
-            "sessionId": f"video-ai-{int(time.time())}",
+            "sessionId": f"video-ai-{INSTANCE_ID}-{int(time.time())}",
+            "instanceId": INSTANCE_ID,
+            "instanceLabel": INSTANCE_LABEL,
+            "task": self.model_task,
+            "modelPath": MODEL_PATH,
             "message": "Connected to Video+AI Service",
         }))
         self.clients.add(ws)
@@ -627,6 +635,8 @@ class VideoAIService:
         return web.json_response({
             "status": "healthy",
             "service": "video-ai-service",
+            "instanceId": INSTANCE_ID,
+            "instanceLabel": INSTANCE_LABEL,
             "video_connected": (
                 self._gst_proc is not None and self._gst_proc.poll() is None
             ),
@@ -637,6 +647,8 @@ class VideoAIService:
 
     async def metrics_handler(self, request: web.Request) -> web.Response:
         return web.json_response({
+            "instanceId": INSTANCE_ID,
+            "instanceLabel": INSTANCE_LABEL,
             "fps": round(self.fps, 1),
             "clients": len(self.clients),
             "frames_processed": self.frame_count,
