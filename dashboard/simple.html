@@ -4,53 +4,105 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>IoT Gateway Dashboard — Horizontal Scale</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        /* ================================================================
+           RISE Brand Design Tokens
+           ================================================================ */
+        :root {
+            --bg:            #081E2B;
+            --card:          #102B3A;
+            --card-border:   rgba(31, 62, 77, 0.6);
+            --accent:        #009CA5;
+            --accent-dim:    #007A82;
+            --eden:          #104A5E;
+            --text:          #F5F7FA;
+            --text-sec:      #A8BCC6;
+            --text-muted:    #5E7A87;
+            --alert:         #ED3A61;
+            --seg-green:     #00B4A0;
+            --surface:       #152E3C;
+        }
+
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #0f172a; color: #e2e8f0; padding: 16px;
+            font-family: "Inter", system-ui, -apple-system, sans-serif;
+            background: var(--bg); color: var(--text);
+            padding: 20px 24px; line-height: 1.4;
+            -webkit-font-smoothing: antialiased;
+            min-height: 100vh;
+            background-image:
+                radial-gradient(ellipse 60% 50% at 8% 85%, rgba(0, 156, 165, 0.07) 0%, transparent 70%),
+                radial-gradient(ellipse 50% 40% at 92% 10%, rgba(0, 156, 165, 0.04) 0%, transparent 60%);
+            background-attachment: fixed;
         }
 
-        .header { text-align: center; margin-bottom: 20px; }
-        .header h1 { color: #60a5fa; margin-bottom: 6px; font-size: 22px; }
-        .header p  { color: #94a3b8; font-size: 13px; }
+        /* ---- Header ---- */
+        .header { text-align: center; margin-bottom: 28px; }
+        .header h1 {
+            color: var(--text); font-size: 20px; font-weight: 600;
+            letter-spacing: 0.02em; margin-bottom: 6px;
+        }
+        .header h1 span { color: var(--accent); font-weight: 700; }
+        .header p {
+            color: var(--text-muted); font-size: 11px; font-weight: 500;
+            letter-spacing: 0.08em; text-transform: uppercase;
+        }
 
         /* ---- Video panel grid ---- */
         .panel-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-            gap: 14px;
-            margin-bottom: 16px;
+            gap: 14px; margin-bottom: 16px;
         }
 
         .panel {
-            background: #1e293b; border-radius: 8px; padding: 14px;
-            border: 2px solid #334155; position: relative;
-            transition: border-color 0.3s;
+            background: var(--card); border-radius: 10px; padding: 16px;
+            border: 1px solid var(--card-border); position: relative;
+            transition: border-color 0.3s, opacity 0.3s;
+            overflow: hidden;
         }
-        .panel.online  { border-color: #10b981; }
-        .panel.offline { border-color: #475569; opacity: 0.55; }
+        .panel::before {
+            content: ''; position: absolute;
+            top: 0; left: 0; right: 0; height: 2px;
+            background: var(--accent);
+            opacity: 0.2; transition: opacity 0.3s;
+        }
+        .panel.online::before { opacity: 1; }
+        .panel.online  { border-color: rgba(0, 156, 165, 0.25); }
+        .panel.offline { border-color: var(--card-border); opacity: 0.4; }
+        .panel.offline::before { background: var(--text-muted); opacity: 0.15; }
 
         .panel-header {
             display: flex; align-items: center; gap: 8px;
-            margin-bottom: 10px; flex-wrap: wrap;
+            margin-bottom: 12px; padding-bottom: 10px;
+            border-bottom: 1px solid var(--card-border);
+            flex-wrap: wrap;
         }
         .panel-header .dot {
-            width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+            width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
         }
-        .dot-online  { background: #10b981; }
-        .dot-offline { background: #ef4444; }
+        .dot-online  { background: var(--accent); }
+        .dot-offline { background: var(--alert); }
         .panel-header .title {
-            color: #60a5fa; font-size: 15px; font-weight: 600;
+            color: var(--text); font-size: 13px; font-weight: 600;
+            letter-spacing: 0.01em;
         }
         .panel-header .model-info {
-            color: #94a3b8; font-size: 11px; margin-left: auto;
+            color: var(--text-muted); font-size: 10px; font-weight: 400;
+            margin-left: auto;
+            font-family: "SF Mono", "Fira Code", "Cascadia Code", monospace;
+            letter-spacing: -0.02em;
         }
 
+        /* ---- Video container ---- */
         .video-wrap {
-            background: #000; border-radius: 4px; position: relative;
-            padding-top: 56.25%; overflow: hidden; margin-bottom: 10px;
+            background: #040C12; border-radius: 6px; position: relative;
+            padding-top: 56.25%; overflow: hidden; margin-bottom: 12px;
+            border: 1px solid var(--card-border);
         }
         .video-wrap img {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
@@ -63,103 +115,252 @@
         .video-wrap .placeholder {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             display: flex; align-items: center; justify-content: center;
-            color: #64748b; font-style: italic; font-size: 13px;
+            color: var(--text-muted); font-size: 12px; font-weight: 400;
+            letter-spacing: 0.02em;
         }
 
-        /* Stats row */
+        /* ---- Stats row ---- */
         .stats-row {
-            display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;
+            display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
         }
         .stat {
-            background: #334155; padding: 6px 10px; border-radius: 4px;
-            text-align: center; flex: 1; min-width: 70px;
+            background: var(--surface); padding: 8px 10px 6px; border-radius: 6px;
+            text-align: center; flex: 1; min-width: 80px;
+            border: 1px solid rgba(31, 62, 77, 0.3);
         }
-        .stat .label { color: #94a3b8; font-size: 10px; margin-bottom: 2px; }
-        .stat .value { color: #60a5fa; font-size: 16px; font-weight: bold; }
+        .stat .label {
+            color: var(--text-muted); font-size: 9px; font-weight: 500;
+            text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2px;
+        }
+        .stat .value {
+            color: var(--accent); font-size: 18px; font-weight: 700;
+            font-variant-numeric: tabular-nums; line-height: 1.2;
+        }
+        .stat .stat-sub {
+            color: var(--text-muted); font-size: 9px; font-weight: 400;
+            margin-top: 3px; font-variant-numeric: tabular-nums;
+            letter-spacing: -0.01em; min-height: 12px;
+        }
 
-        /* Timing bar */
-        .timing-panel { display: none; margin-bottom: 8px; }
+        /* ---- Timing bar ---- */
+        .timing-panel { display: none; margin-bottom: 10px; }
         .timing-panel.active { display: block; }
         .timing-panel h4 {
-            color: #94a3b8; font-size: 10px; text-transform: uppercase;
-            margin-bottom: 4px; letter-spacing: 0.5px;
+            color: var(--text-muted); font-size: 9px; font-weight: 500;
+            text-transform: uppercase; letter-spacing: 0.06em;
+            margin-bottom: 5px;
         }
         .timing-bar {
-            display: flex; height: 16px; border-radius: 3px; overflow: hidden;
-            background: #1e293b; margin-bottom: 4px;
+            display: flex; height: 12px; border-radius: 3px; overflow: hidden;
+            background: rgba(8, 30, 43, 0.8); margin-bottom: 5px;
         }
         .timing-bar .seg {
             display: flex; align-items: center; justify-content: center;
-            font-size: 9px; font-weight: 600; color: #000;
+            font-size: 8px; font-weight: 600; color: var(--bg);
             white-space: nowrap; overflow: hidden; min-width: 2px;
             transition: width 0.3s ease;
         }
         .timing-legend {
-            display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; color: #94a3b8;
+            display: flex; flex-wrap: wrap; gap: 8px;
+            font-size: 10px; color: var(--text-sec);
+        }
+        .timing-legend .tl-swatch {
+            display: inline-block; width: 6px; height: 6px;
+            border-radius: 1px; margin-right: 3px; vertical-align: middle;
+        }
+        .timing-legend .tl-total {
+            color: var(--text); font-weight: 600;
         }
 
-        /* Detection tags */
+        /* ---- Detection tags ---- */
         .detections {
-            display: flex; flex-wrap: wrap; gap: 6px; min-height: 20px;
+            display: flex; flex-wrap: wrap; gap: 5px; min-height: 20px;
         }
         .det-tag {
-            background: #10b981; color: #000; padding: 3px 8px;
-            border-radius: 3px; font-size: 11px; font-weight: bold;
+            background: rgba(0, 156, 165, 0.08); color: var(--accent);
+            border: 1px solid rgba(0, 156, 165, 0.2);
+            padding: 3px 9px; border-radius: 4px;
+            font-size: 11px; font-weight: 500;
         }
-        .det-tag.classify { background: #60a5fa; }
-        .no-det { color: #64748b; font-style: italic; font-size: 12px; }
+        .det-tag.classify {
+            color: var(--text-sec);
+            background: rgba(168, 188, 198, 0.06);
+            border-color: rgba(168, 188, 198, 0.15);
+        }
+        .no-det {
+            color: var(--text-muted); font-size: 11px;
+        }
 
-        /* ---- Sensor / system section ---- */
+        /* ---- Telemetry section ---- */
+        .telemetry-section { margin-bottom: 16px; }
+        .telem-card {
+            background: var(--card); border-radius: 10px; padding: 16px;
+            border: 1px solid var(--card-border);
+            position: relative; overflow: hidden;
+        }
+        .telem-card::before {
+            content: ''; position: absolute;
+            top: 0; left: 0; right: 0; height: 2px;
+            background: var(--accent); opacity: 0.35;
+        }
+        .telem-header {
+            display: flex; align-items: center; gap: 12px;
+            margin-bottom: 12px; padding-bottom: 10px;
+            border-bottom: 1px solid var(--card-border);
+        }
+        .telem-header h2 {
+            color: var(--text); font-size: 12px; font-weight: 600;
+            text-transform: uppercase; letter-spacing: 0.06em;
+            margin: 0;
+        }
+        .telem-legend {
+            display: flex; gap: 12px; margin-left: auto;
+            font-size: 10px; color: var(--text-muted);
+        }
+        .telem-legend-item {
+            display: flex; align-items: center; gap: 4px;
+        }
+        .telem-legend-dot {
+            width: 6px; height: 6px; border-radius: 50%;
+        }
+        .telem-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+        }
+        .telem-chart { position: relative; }
+        .telem-label {
+            color: var(--text-muted); font-size: 9px; font-weight: 500;
+            text-transform: uppercase; letter-spacing: 0.06em;
+            margin-bottom: 6px;
+        }
+        .telem-chart canvas {
+            width: 100%; height: 90px; display: block;
+            border-radius: 4px;
+        }
+
+        /* ---- Bottom: sensors + system ---- */
         .bottom-grid {
             display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
         }
         .card {
-            background: #1e293b; border-radius: 8px; padding: 14px;
-            border: 2px solid #334155;
+            background: var(--card); border-radius: 10px; padding: 16px;
+            border: 1px solid var(--card-border);
+            position: relative; overflow: hidden;
         }
-        .card h2 { color: #60a5fa; margin-bottom: 10px; font-size: 15px; }
+        .card::before {
+            content: ''; position: absolute;
+            top: 0; left: 0; right: 0; height: 2px;
+            background: var(--accent); opacity: 0.35;
+        }
+        .card h2 {
+            color: var(--text); font-size: 12px; font-weight: 600;
+            text-transform: uppercase; letter-spacing: 0.06em;
+            margin-bottom: 12px; padding-bottom: 10px;
+            border-bottom: 1px solid var(--card-border);
+        }
+
         .sensor-grid {
             display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
         }
-        .sensor-item { background: #334155; padding: 10px; border-radius: 4px; }
-        .sensor-type { color: #94a3b8; font-size: 11px; text-transform: uppercase; margin-bottom: 3px; }
-        .sensor-value { color: #e2e8f0; font-size: 20px; font-weight: bold; }
-        .timestamp { color: #64748b; font-size: 10px; margin-top: 3px; }
-        .status-indicator { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-        .status-online  { background: #10b981; }
-        .status-offline { background: #ef4444; }
+        .sensor-item {
+            background: var(--surface); padding: 10px; border-radius: 6px;
+            border: 1px solid rgba(31, 62, 77, 0.3);
+        }
+        .sensor-type {
+            color: var(--text-muted); font-size: 10px; font-weight: 500;
+            text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 3px;
+        }
+        .sensor-value {
+            color: var(--text); font-size: 20px; font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+        .timestamp {
+            color: var(--text-muted); font-size: 10px; margin-top: 3px;
+        }
+        .sensor-empty {
+            text-align: center; padding: 16px 10px;
+            grid-column: 1 / -1;
+        }
+        .sensor-empty-title {
+            color: var(--text-muted); font-size: 12px; font-weight: 500;
+            margin-bottom: 4px;
+        }
+        .sensor-empty-sub {
+            color: rgba(94, 122, 135, 0.7); font-size: 11px;
+        }
+
+        .status-indicator {
+            display: inline-block; width: 7px; height: 7px;
+            border-radius: 50%; margin-right: 6px;
+        }
+        .status-online  { background: var(--accent); }
+        .status-offline { background: var(--alert); }
+
+        .sys-row {
+            display: flex; align-items: center; gap: 8px;
+            margin-bottom: 10px; font-size: 13px;
+        }
+        .sys-row:last-child { margin-bottom: 0; }
+        .sys-label { color: var(--text-sec); font-weight: 500; min-width: 100px; }
+        .sys-val   { font-weight: 600; }
+        .sys-val::before {
+            content: ''; display: inline-block;
+            width: 6px; height: 6px; border-radius: 50%;
+            background: currentColor; margin-right: 6px;
+            vertical-align: middle;
+        }
     </style>
 </head>
 <body>
     <div class="header">
-        <h1>IoT Edge-to-Cloud Gateway</h1>
-        <p id="subtitle">Horizontal Scale — discovering AI instances...</p>
+        <h1><span>RISE</span> IoT Edge-to-Cloud Gateway</h1>
+        <p id="subtitle">Horizontal Scale &mdash; discovering AI instances</p>
     </div>
 
     <div id="panelGrid" class="panel-grid"></div>
+
+    <!-- Telemetry graphs -->
+    <div class="telemetry-section">
+        <div class="telem-card">
+            <div class="telem-header">
+                <h2>Telemetry</h2>
+                <div class="telem-legend" id="telemLegend"></div>
+            </div>
+            <div class="telem-grid">
+                <div class="telem-chart">
+                    <div class="telem-label">Frames per second</div>
+                    <canvas id="chartFps"></canvas>
+                </div>
+                <div class="telem-chart">
+                    <div class="telem-label">Inference latency (ms)</div>
+                    <canvas id="chartLatency"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div class="bottom-grid">
         <div class="card">
             <h2><span class="status-indicator" id="sensorStatus"></span>Sensor Data</h2>
             <div class="sensor-grid" id="sensorData">
-                <div class="no-det">No sensor data</div>
+                <div class="sensor-empty">
+                    <div class="sensor-empty-title">No sensor data available</div>
+                    <div class="sensor-empty-sub">Waiting for MQTT telemetry</div>
+                </div>
             </div>
         </div>
         <div class="card">
             <h2>System Status</h2>
-            <div style="font-size: 13px; line-height: 1.8;">
-                <div style="margin-bottom: 6px;">
-                    <strong style="color: #94a3b8;">Gateway:</strong>
-                    <span id="gatewayStatus" style="color: #10b981;">Checking...</span>
-                </div>
-                <div style="margin-bottom: 6px;">
-                    <strong style="color: #94a3b8;">MQTT Broker:</strong>
-                    <span id="mqttStatus" style="color: #94a3b8;">Unknown</span>
-                </div>
-                <div>
-                    <strong style="color: #94a3b8;">AI Instances:</strong>
-                    <span id="aiInstanceCount" style="color: #60a5fa;">0 / 4</span>
-                </div>
+            <div class="sys-row">
+                <span class="sys-label">Gateway</span>
+                <span class="sys-val" id="gatewayStatus" style="color: var(--text-muted);">Checking</span>
+            </div>
+            <div class="sys-row">
+                <span class="sys-label">MQTT Broker</span>
+                <span class="sys-val" id="mqttStatus" style="color: var(--text-muted);">Unknown</span>
+            </div>
+            <div class="sys-row">
+                <span class="sys-label">AI Instances</span>
+                <span class="sys-val" id="aiInstanceCount" style="color: var(--accent);">0 / 4</span>
             </div>
         </div>
     </div>
@@ -169,30 +370,58 @@
 // Configuration
 // ============================================================================
 const MAX_SLOTS = 4;
+const HISTORY_LEN = 60; // seconds of telemetry
 const GATEWAY_URL = (window.GATEWAY_API_URL && window.GATEWAY_API_URL.trim().length > 0)
     ? window.GATEWAY_API_URL.replace(/\/$/, '') : '';
 const SENSOR_POLL_INTERVAL = 2000;
 const WS_RECONNECT_DELAY   = 3000;
 const DETECTION_STICKY_MS   = 3000;
 
-// COCO pose skeleton
+// Slot colors for telemetry lines
+const SLOT_COLORS = ['#009CA5', '#ED3A61', '#00B4A0', '#A8BCC6'];
+
+// RISE brand overlay colors
+const OV_DETECT  = '#009CA5';
+const OV_POSE    = '#ED3A61';
+const OV_SEG     = '#00B4A0';
+const OV_LABEL_BG = 'rgba(8, 30, 43, 0.85)';
+
 const POSE_SKELETON = [
     [15,13],[13,11],[16,14],[14,12],[11,12],[5,11],[6,12],
     [5,6],[5,7],[7,9],[6,8],[8,10],[1,2],[0,1],[0,2],[1,3],[2,4],
 ];
-const POSE_COLORS = ['#ff0000','#ff4400','#ff8800','#ffcc00','#ccff00',
-    '#88ff00','#00ff00','#00ff88','#00ffcc','#00ccff','#0088ff','#0044ff',
-    '#0000ff','#4400ff','#8800ff','#cc00ff','#ff00cc'];
+const POSE_SKEL_COLORS = [
+    '#ED3A61','#D6365C','#BF3257','#A82E52','#912A4D',
+    '#7A2648','#632243','#7AA6B2','#6B9BA7','#5C909C',
+    '#4D8591','#3E7A86','#009CA5','#009CA5','#00B4A0',
+    '#00B4A0','#7AA6B2',
+];
+const POSE_KPT_COLOR = '#ED3A61';
+const SEG_COLORS = ['#00B4A0','#009CA5','#7AA6B2','#ED3A61','#A8BCC6','#5E7A87'];
 
 const TIMING_KEYS = [
-    { key: 'pipeWaitMs',  color: '#60a5fa', label: 'Pipe' },
-    { key: 'queueMs',     color: '#818cf8', label: 'Queue' },
-    { key: 'inferenceMs', color: '#f472b6', label: 'Infer' },
-    { key: 'parseMs',     color: '#fb923c', label: 'Parse' },
-    { key: 'encodeMs',    color: '#34d399', label: 'Encode' },
-    { key: 'broadcastMs', color: '#fbbf24', label: 'Bcast' },
-    { key: 'renderMs',    color: '#a78bfa', label: 'Render' },
+    { key: 'pipeWaitMs',  color: '#2C4652', label: 'Pipe' },
+    { key: 'queueMs',     color: '#3A5563', label: 'Queue' },
+    { key: 'inferenceMs', color: '#009CA5', label: 'Infer' },
+    { key: 'parseMs',     color: '#6E9FB0', label: 'Parse' },
+    { key: 'encodeMs',    color: '#A8BCC6', label: 'Encode' },
+    { key: 'broadcastMs', color: '#4E6B78', label: 'Bcast' },
+    { key: 'renderMs',    color: '#1F3E4D', label: 'Render' },
 ];
+
+// ============================================================================
+// Helpers
+// ============================================================================
+function percentile(arr, p) {
+    if (arr.length === 0) return 0;
+    const sorted = [...arr].sort((a, b) => a - b);
+    const idx = Math.min(Math.floor(p * sorted.length), sorted.length - 1);
+    return sorted[idx];
+}
+function avg(arr) {
+    if (arr.length === 0) return 0;
+    return arr.reduce((s, v) => s + v, 0) / arr.length;
+}
 
 // ============================================================================
 // VideoPanel — one per AI service slot
@@ -215,8 +444,41 @@ class VideoPanel {
         this.modelInfo = '';
         this.lastTimingUpdate = 0;
 
+        // Telemetry history (one entry per second)
+        this.fpsHistory = [];
+        this.latencyHistory = [];
+        // Rolling window for sub-stats (raw samples, not per-second)
+        this.latencySamples = [];
+        this.fpsSamples = [];
+        this.lastLatency = 0;
+
         this._createDOM();
         this.connect();
+    }
+
+    // ---- Record one second of telemetry (called by global timer) ----
+    recordSecond() {
+        this.fpsHistory.push(this.fps);
+        if (this.fpsHistory.length > HISTORY_LEN) this.fpsHistory.shift();
+
+        this.latencyHistory.push(this.lastLatency);
+        if (this.latencyHistory.length > HISTORY_LEN) this.latencyHistory.shift();
+
+        // Update sub-stats
+        this.fpsSamples.push(this.fps);
+        if (this.fpsSamples.length > HISTORY_LEN) this.fpsSamples.shift();
+
+        const fpsAvg = avg(this.fpsSamples);
+        const fpsP95 = percentile(this.fpsSamples, 0.95);
+        this.refs.fpsSub.textContent = this.connected
+            ? `avg ${fpsAvg.toFixed(1)}  p95 ${fpsP95.toFixed(0)}`
+            : '';
+
+        const latAvg = avg(this.latencySamples);
+        const latP95 = percentile(this.latencySamples, 0.95);
+        this.refs.latencySub.textContent = this.connected && this.latencySamples.length > 0
+            ? `avg ${latAvg.toFixed(1)}  p95 ${latP95.toFixed(0)}`
+            : '';
     }
 
     // ---- DOM creation ----
@@ -236,9 +498,21 @@ class VideoPanel {
                 <div class="placeholder" data-ref="placeholder">Connecting...</div>
             </div>
             <div class="stats-row">
-                <div class="stat"><div class="label">FPS</div><div class="value" data-ref="fps">0</div></div>
-                <div class="stat"><div class="label">Inference</div><div class="value" data-ref="latency">-</div></div>
-                <div class="stat"><div class="label">Frames</div><div class="value" data-ref="frames">0</div></div>
+                <div class="stat">
+                    <div class="label">FPS</div>
+                    <div class="value" data-ref="fps">0</div>
+                    <div class="stat-sub" data-ref="fpsSub"></div>
+                </div>
+                <div class="stat">
+                    <div class="label">Inference</div>
+                    <div class="value" data-ref="latency">&mdash;</div>
+                    <div class="stat-sub" data-ref="latencySub"></div>
+                </div>
+                <div class="stat">
+                    <div class="label">Frames</div>
+                    <div class="value" data-ref="frames">0</div>
+                    <div class="stat-sub" data-ref="framesSub"></div>
+                </div>
             </div>
             <div class="timing-panel" data-ref="timingPanel">
                 <h4>Pipeline Timing</h4>
@@ -246,12 +520,11 @@ class VideoPanel {
                 <div class="timing-legend" data-ref="timingLegend"></div>
             </div>
             <div class="detections" data-ref="detections">
-                <span class="no-det">Waiting for data...</span>
+                <span class="no-det">Waiting for data</span>
             </div>
         `;
         document.getElementById('panelGrid').appendChild(el);
 
-        // Collect refs
         this.el = el;
         this.refs = {};
         el.querySelectorAll('[data-ref]').forEach(node => {
@@ -290,18 +563,19 @@ class VideoPanel {
             setTimeout(() => this.connect(), WS_RECONNECT_DELAY);
         };
 
-        this.ws.onerror = () => {}; // onclose fires after onerror
+        this.ws.onerror = () => {};
     }
 
     _setOnline(on) {
         this.el.className = `panel ${on ? 'online' : 'offline'}`;
         this.refs.dot.className = `dot ${on ? 'dot-online' : 'dot-offline'}`;
         if (!on) {
-            this.refs.placeholder.textContent = 'Offline — reconnecting...';
+            this.refs.placeholder.textContent = 'Offline \u2014 reconnecting';
             this.refs.placeholder.style.display = 'flex';
             this.refs.img.style.display = 'none';
         }
         updateInstanceCount();
+        updateTelemLegend();
     }
 
     // ---- Binary frame ----
@@ -321,6 +595,16 @@ class VideoPanel {
         this.fpsFrameCount++;
         this.refs.frames.textContent = this.frameCount;
 
+        // Uptime sub-stat
+        const elapsed = (Date.now() - this._startTime) / 1000;
+        if (elapsed >= 60) {
+            const m = Math.floor(elapsed / 60);
+            const s = Math.floor(elapsed % 60);
+            this.refs.framesSub.textContent = `${m}m ${s}s`;
+        } else if (elapsed >= 1) {
+            this.refs.framesSub.textContent = `${Math.floor(elapsed)}s`;
+        }
+
         const now = Date.now();
         if (now - this.lastFpsTime >= 1000) {
             this.fps = this.fpsFrameCount;
@@ -335,11 +619,13 @@ class VideoPanel {
         if (data.type === 'connected') {
             this.instanceLabel = data.instanceLabel || `Slot ${this.slotId}`;
             this.refs.title.textContent = this.instanceLabel;
+            this._startTime = Date.now();
             if (data.task) this.task = data.task;
             if (data.modelPath) {
                 this.refs.modelInfo.textContent =
                     `[${data.task || 'detect'}] ${data.modelPath.split('/').pop()}`;
             }
+            updateTelemLegend();
             return;
         }
         if (data.type === 'ai_result') {
@@ -355,16 +641,19 @@ class VideoPanel {
         if (data.frameWidth) this.frameW = data.frameWidth;
         if (data.frameHeight) this.frameH = data.frameHeight;
 
-        this.refs.latency.textContent = (data.inferenceMs || 0) + 'ms';
+        this.lastLatency = data.inferenceMs || 0;
+        this.refs.latency.textContent = this.lastLatency + 'ms';
 
-        // Model info line
+        // Track latency samples for sub-stats
+        this.latencySamples.push(this.lastLatency);
+        if (this.latencySamples.length > 300) this.latencySamples.shift();
+
         const taskLabels = {detect:'Detect', segment:'Segment', pose:'Pose', classify:'Classify', obb:'OBB'};
         const modelName = (data.modelPath || '').split('/').pop();
         this.refs.modelInfo.textContent = `[${taskLabels[this.task] || this.task}] ${modelName}`;
 
         const aiData = data.aiResult || {};
 
-        // Classifications (no overlays)
         if (this.task === 'classify') {
             this.overlays = [];
             this._drawOverlays();
@@ -379,7 +668,6 @@ class VideoPanel {
             return;
         }
 
-        // Detection / Segment / Pose / OBB
         let renderMs = 0;
         if (aiData.detections && aiData.detections.length > 0) {
             this.overlays = aiData.detections;
@@ -402,12 +690,10 @@ class VideoPanel {
 
         if (data.timing) this._updateTiming(data.timing, renderMs, wsRecv);
 
-        // Clean old detections
         for (const [label, info] of this.stickyDetections.entries()) {
             if (now - info.timestamp > DETECTION_STICKY_MS) this.stickyDetections.delete(label);
         }
 
-        // Display detection tags
         if (this.stickyDetections.size > 0) {
             this.refs.detections.innerHTML = Array.from(this.stickyDetections.entries())
                 .map(([label, info]) => {
@@ -433,14 +719,14 @@ class VideoPanel {
         this.refs.timingBar.innerHTML = TIMING_KEYS.map(t => {
             const ms = timing[t.key] || 0;
             const pct = (ms / total * 100).toFixed(1);
-            const show = parseFloat(pct) > 10;
+            const show = parseFloat(pct) > 12;
             return `<div class="seg" style="width:${pct}%;background:${t.color}" title="${t.label}: ${ms}ms">${show ? ms.toFixed(0) : ''}</div>`;
         }).join('');
 
         this.refs.timingLegend.innerHTML = TIMING_KEYS.map(t => {
             const ms = timing[t.key] || 0;
-            return `<span><span style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${t.color};margin-right:3px;vertical-align:middle;"></span>${t.label}: ${ms.toFixed(1)}ms</span>`;
-        }).join('') + `<span style="color:#e2e8f0;font-weight:600"> = ${total.toFixed(0)}ms</span>`;
+            return `<span><span class="tl-swatch" style="background:${t.color}"></span>${t.label} ${ms.toFixed(1)}</span>`;
+        }).join('') + `<span class="tl-total">\u2211 ${total.toFixed(0)} ms</span>`;
     }
 
     // ---- Canvas overlays ----
@@ -469,40 +755,39 @@ class VideoPanel {
         this.overlays.forEach(det => {
             if (!det.bbox) return;
             const [x1, y1, x2, y2] = det.bbox;
-            ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 2;
+            ctx.strokeStyle = OV_DETECT; ctx.lineWidth = 2;
             ctx.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
 
             const label = `${det.label} ${(det.confidence*100).toFixed(0)}%`;
-            ctx.font = '12px Arial';
+            ctx.font = '500 11px Inter, system-ui, sans-serif';
             const tw = ctx.measureText(label).width;
-            ctx.fillStyle = '#00ff00';
-            ctx.fillRect(x1*sx, y1*sy - 16, tw + 6, 16);
-            ctx.fillStyle = '#000';
-            ctx.fillText(label, x1*sx + 3, y1*sy - 3);
+            ctx.fillStyle = OV_LABEL_BG;
+            ctx.fillRect(x1*sx, y1*sy - 18, tw + 8, 18);
+            ctx.fillStyle = OV_DETECT;
+            ctx.fillText(label, x1*sx + 4, y1*sy - 5);
         });
     }
 
     _drawSegment(ctx, sx, sy) {
-        const colors = ['#00ff00','#ff00ff','#00ffff','#ffff00','#ff8800','#8800ff'];
         this.overlays.forEach((det, idx) => {
-            const color = colors[idx % colors.length];
+            const color = SEG_COLORS[idx % SEG_COLORS.length];
             if (det.mask && det.mask.length > 2) {
                 ctx.beginPath();
                 ctx.moveTo(det.mask[0][0]*sx, det.mask[0][1]*sy);
                 for (let i = 1; i < det.mask.length; i++) ctx.lineTo(det.mask[i][0]*sx, det.mask[i][1]*sy);
                 ctx.closePath();
-                ctx.fillStyle = color + '40'; ctx.fill();
-                ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+                ctx.fillStyle = color + '30'; ctx.fill();
+                ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke();
             }
             if (det.bbox) {
                 const [x1,y1,x2,y2] = det.bbox;
-                ctx.strokeStyle = color; ctx.lineWidth = 1;
-                ctx.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
                 const label = `${det.label} ${(det.confidence*100).toFixed(0)}%`;
-                ctx.font = '11px Arial';
+                ctx.font = '500 11px Inter, system-ui, sans-serif';
                 const tw = ctx.measureText(label).width;
-                ctx.fillStyle = color; ctx.fillRect(x1*sx, y1*sy-14, tw+4, 14);
-                ctx.fillStyle = '#000'; ctx.fillText(label, x1*sx+2, y1*sy-2);
+                ctx.fillStyle = OV_LABEL_BG;
+                ctx.fillRect(x1*sx, y1*sy-18, tw+8, 18);
+                ctx.fillStyle = color;
+                ctx.fillText(label, x1*sx+4, y1*sy-5);
             }
         });
     }
@@ -511,31 +796,28 @@ class VideoPanel {
         this.overlays.forEach(det => {
             if (det.bbox) {
                 const [x1,y1,x2,y2] = det.bbox;
-                ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 1;
+                ctx.strokeStyle = OV_POSE + '60'; ctx.lineWidth = 1;
                 ctx.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
             }
             if (!det.keypoints) return;
             const kps = det.keypoints;
 
-            // Skeleton lines
             POSE_SKELETON.forEach(([a,b], i) => {
                 if (a >= kps.length || b >= kps.length) return;
                 if (kps[a][2] < 0.3 || kps[b][2] < 0.3) return;
                 ctx.beginPath();
                 ctx.moveTo(kps[a][0]*sx, kps[a][1]*sy);
                 ctx.lineTo(kps[b][0]*sx, kps[b][1]*sy);
-                ctx.strokeStyle = POSE_COLORS[i % POSE_COLORS.length];
+                ctx.strokeStyle = POSE_SKEL_COLORS[i % POSE_SKEL_COLORS.length];
                 ctx.lineWidth = 2; ctx.stroke();
             });
 
-            // Keypoint dots
-            kps.forEach(([x, y, conf], i) => {
+            kps.forEach(([x, y, conf]) => {
                 if (conf < 0.3) return;
                 ctx.beginPath();
                 ctx.arc(x*sx, y*sy, 3, 0, 2*Math.PI);
-                ctx.fillStyle = POSE_COLORS[i % POSE_COLORS.length];
+                ctx.fillStyle = POSE_KPT_COLOR;
                 ctx.fill();
-                ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
             });
         });
     }
@@ -548,19 +830,113 @@ class VideoPanel {
             ctx.moveTo(pts[0][0]*sx, pts[0][1]*sy);
             for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0]*sx, pts[i][1]*sy);
             ctx.closePath();
-            ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.strokeStyle = OV_DETECT; ctx.lineWidth = 2; ctx.stroke();
 
             const label = `${det.label} ${(det.confidence*100).toFixed(0)}%`;
-            ctx.font = '11px Arial';
+            ctx.font = '500 11px Inter, system-ui, sans-serif';
             const tw = ctx.measureText(label).width;
-            ctx.fillStyle = '#00ff00'; ctx.fillRect(pts[0][0]*sx, pts[0][1]*sy-14, tw+4, 14);
-            ctx.fillStyle = '#000'; ctx.fillText(label, pts[0][0]*sx+2, pts[0][1]*sy-2);
+            ctx.fillStyle = OV_LABEL_BG;
+            ctx.fillRect(pts[0][0]*sx, pts[0][1]*sy-18, tw+8, 18);
+            ctx.fillStyle = OV_DETECT;
+            ctx.fillText(label, pts[0][0]*sx+4, pts[0][1]*sy-5);
         });
     }
 }
 
 // ============================================================================
-// Global: panel management + sensors
+// Telemetry chart drawing (pure canvas, no library)
+// ============================================================================
+function drawTelemChart(canvasEl, panels, metric, unit) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvasEl.getBoundingClientRect();
+    const W = rect.width * dpr;
+    const H = rect.height * dpr;
+    canvasEl.width = W;
+    canvasEl.height = H;
+
+    const ctx = canvasEl.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const w = rect.width, h = rect.height;
+
+    const PAD = { top: 6, bottom: 16, left: 34, right: 8 };
+    const plotW = w - PAD.left - PAD.right;
+    const plotH = h - PAD.top - PAD.bottom;
+
+    // Background
+    ctx.fillStyle = '#0A1F2D';
+    ctx.fillRect(0, 0, w, h);
+
+    // Collect values for Y range
+    let allVals = [];
+    panels.forEach(p => {
+        if (!p.connected) return;
+        const arr = p[metric];
+        if (arr.length > 0) allVals.push(...arr);
+    });
+
+    if (allVals.length === 0) {
+        ctx.fillStyle = '#5E7A87';
+        ctx.font = '11px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('No data', w / 2, h / 2 + 3);
+        return;
+    }
+
+    const yMax = Math.ceil(Math.max(...allVals) * 1.15) || 1;
+    const yMin = 0;
+
+    // Grid lines
+    const gridLines = 3;
+    ctx.strokeStyle = 'rgba(31, 62, 77, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.font = '9px Inter, system-ui, sans-serif';
+    ctx.fillStyle = '#5E7A87';
+    ctx.textAlign = 'right';
+
+    for (let i = 0; i <= gridLines; i++) {
+        const frac = i / gridLines;
+        const y = PAD.top + plotH * (1 - frac);
+        ctx.beginPath();
+        ctx.moveTo(PAD.left, Math.round(y) + 0.5);
+        ctx.lineTo(w - PAD.right, Math.round(y) + 0.5);
+        ctx.stroke();
+
+        const val = yMin + (yMax - yMin) * frac;
+        ctx.fillText(val.toFixed(0), PAD.left - 5, y + 3);
+    }
+
+    // X axis labels
+    ctx.textAlign = 'left';
+    ctx.fillText('60s', PAD.left, h - 3);
+    ctx.textAlign = 'right';
+    ctx.fillText('now', w - PAD.right, h - 3);
+
+    // Draw lines per connected panel
+    panels.forEach((p, idx) => {
+        if (!p.connected) return;
+        const arr = p[metric];
+        if (arr.length < 2) return;
+
+        ctx.beginPath();
+        ctx.strokeStyle = SLOT_COLORS[idx % SLOT_COLORS.length];
+        ctx.lineWidth = 1.5;
+        ctx.lineJoin = 'round';
+
+        const xStep = plotW / (HISTORY_LEN - 1);
+        const offset = HISTORY_LEN - arr.length;
+
+        arr.forEach((v, i) => {
+            const x = PAD.left + (offset + i) * xStep;
+            const y = PAD.top + plotH * (1 - (v - yMin) / (yMax - yMin));
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+    });
+}
+
+// ============================================================================
+// Global: panel management + telemetry
 // ============================================================================
 const panels = [];
 
@@ -573,16 +949,44 @@ function updateInstanceCount() {
     document.getElementById('aiInstanceCount').textContent = `${online} / ${MAX_SLOTS}`;
     document.getElementById('subtitle').textContent =
         online > 0
-            ? `Horizontal Scale — ${online} AI instance${online > 1 ? 's' : ''} active`
-            : 'Horizontal Scale — discovering AI instances...';
+            ? `Horizontal Scale \u2014 ${online} AI instance${online > 1 ? 's' : ''} active`
+            : 'Horizontal Scale \u2014 discovering AI instances';
 }
 
-// Redraw all canvases on resize
+function updateTelemLegend() {
+    const el = document.getElementById('telemLegend');
+    el.innerHTML = panels
+        .filter(p => p.connected)
+        .map((p, i) => `<span class="telem-legend-item"><span class="telem-legend-dot" style="background:${SLOT_COLORS[p.slotId % SLOT_COLORS.length]}"></span>${p.instanceLabel}</span>`)
+        .join('');
+}
+
+// Telemetry tick — every second
+setInterval(() => {
+    panels.forEach(p => p.recordSecond());
+
+    const fpsCvs = document.getElementById('chartFps');
+    const latCvs = document.getElementById('chartLatency');
+    if (fpsCvs) drawTelemChart(fpsCvs, panels, 'fpsHistory', 'fps');
+    if (latCvs) drawTelemChart(latCvs, panels, 'latencyHistory', 'ms');
+}, 1000);
+
 window.addEventListener('resize', () => {
-    requestAnimationFrame(() => panels.forEach(p => p._drawOverlays()));
+    requestAnimationFrame(() => {
+        panels.forEach(p => p._drawOverlays());
+        const fpsCvs = document.getElementById('chartFps');
+        const latCvs = document.getElementById('chartLatency');
+        if (fpsCvs) drawTelemChart(fpsCvs, panels, 'fpsHistory', 'fps');
+        if (latCvs) drawTelemChart(latCvs, panels, 'latencyHistory', 'ms');
+    });
 });
 
-// ---- Sensor polling (unchanged) ----
+// ---- Sensor polling ----
+const SENSOR_EMPTY_HTML = `<div class="sensor-empty">
+    <div class="sensor-empty-title">No sensor data available</div>
+    <div class="sensor-empty-sub">Waiting for MQTT telemetry</div>
+</div>`;
+
 function updateSensors() {
     fetch(`${GATEWAY_URL}/api/sensors/latest`)
         .then(r => r.json())
@@ -602,29 +1006,28 @@ function updateSensors() {
                 }).join('');
                 document.getElementById('sensorStatus').className = 'status-indicator status-online';
                 document.getElementById('mqttStatus').textContent = 'Connected';
-                document.getElementById('mqttStatus').style.color = '#10b981';
+                document.getElementById('mqttStatus').style.color = 'var(--accent)';
             } else {
-                container.innerHTML = '<div class="no-det">No sensor data</div>';
+                container.innerHTML = SENSOR_EMPTY_HTML;
                 document.getElementById('sensorStatus').className = 'status-indicator status-offline';
             }
         })
         .catch(() => {
             document.getElementById('sensorStatus').className = 'status-indicator status-offline';
             document.getElementById('mqttStatus').textContent = 'Disconnected';
-            document.getElementById('mqttStatus').style.color = '#ef4444';
+            document.getElementById('mqttStatus').style.color = 'var(--alert)';
         });
 }
 
-// Gateway health
 fetch(`${GATEWAY_URL}/api/video/status`)
     .then(r => r.json())
     .then(() => {
         document.getElementById('gatewayStatus').textContent = 'Online';
-        document.getElementById('gatewayStatus').style.color = '#10b981';
+        document.getElementById('gatewayStatus').style.color = 'var(--accent)';
     })
     .catch(() => {
         document.getElementById('gatewayStatus').textContent = 'Offline';
-        document.getElementById('gatewayStatus').style.color = '#ef4444';
+        document.getElementById('gatewayStatus').style.color = 'var(--alert)';
     });
 
 setInterval(updateSensors, SENSOR_POLL_INTERVAL);

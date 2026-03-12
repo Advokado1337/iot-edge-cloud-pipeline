@@ -2,6 +2,10 @@ Test
 
 kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service -n ed5ge-rise-default
 
+kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3 -n ed5ge-rise-default
+
+kubectl delete deployment iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3
+
 # then on the cluster
 
 kubectl apply -f k8s/
