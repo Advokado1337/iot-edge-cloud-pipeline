@@ -68,6 +68,13 @@ spec:
               value: "0"
             - name: G_SLICE
               value: "always-malloc"
+            - name: SAVE_EVAL_FRAMES
+              value: "1"
+            - name: SAVE_EVAL_PATH
+              value: "/data/eval/slot-0"
+          volumeMounts:
+            - name: usecase-shared
+              mountPath: /data
           resources:
             requests:
               memory: "4Gi"
@@ -90,6 +97,10 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 10
             timeoutSeconds: 5
+      volumes:
+        - name: usecase-shared
+          persistentVolumeClaim:
+            claimName: usecase-shared
       nodeSelector:
         accelerator: nvidia-gtx-2080ti
       tolerations:
@@ -114,326 +125,326 @@ spec:
       name: websocket
   type: ClusterIP
 
----
-# ---- Slot 1 : YOLO Pose Estimation ------------------------------------------
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: iot-vai-1
-  namespace: ed5ge-rise-default
-  labels:
-    app: iot-vai-1
-    component: iot-edge-pipeline
-    vai-slot: "1"
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: iot-vai-1
-  template:
-    metadata:
-      labels:
-        app: iot-vai-1
-        vai-slot: "1"
-    spec:
-      containers:
-        - name: video-ai-service
-          image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 8080
-              name: websocket
-          env:
-            - name: INSTANCE_ID
-              value: "1"
-            - name: INSTANCE_LABEL
-              value: "YOLO Pose"
-            - name: RTSP_URL
-              value: "rtsp://iot-mediamtx:8554/drone"
-            - name: MODEL_PATH
-              value: "yolo11n-pose.pt"
-            - name: MODEL_CONF
-              value: "0.5"
-            - name: TARGET_FPS
-              value: "30"
-            - name: FRAME_WIDTH
-              value: "640"
-            - name: FRAME_HEIGHT
-              value: "360"
-            - name: JPEG_QUALITY
-              value: "90"
-            - name: MODEL_MAX_DET
-              value: "10"
-            - name: WS_PORT
-              value: "8080"
-            - name: LOG_INTERVAL
-              value: "5"
-            - name: RTSP_LATENCY_MS
-              value: "0"
-            - name: PYTHONFAULTHANDLER
-              value: "0"
-            - name: GST_DEBUG
-              value: "0"
-            - name: G_SLICE
-              value: "always-malloc"
-          resources:
-            requests:
-              memory: "4Gi"
-              cpu: "2000m"
-              nvidia.com/gpu: 1
-            limits:
-              memory: "4Gi"
-              nvidia.com/gpu: 1
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 120
-            periodSeconds: 30
-            timeoutSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 60
-            periodSeconds: 10
-            timeoutSeconds: 5
-      nodeSelector:
-        accelerator: nvidia-gtx-2080ti
-      tolerations:
-        - key: nvidia.com/gpu
-          operator: Exists
-          effect: NoSchedule
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: iot-vai-1
-  namespace: ed5ge-rise-default
-  labels:
-    app: iot-vai-1
-spec:
-  selector:
-    app: iot-vai-1
-  ports:
-    - port: 8080
-      targetPort: 8080
-      protocol: TCP
-      name: websocket
-  type: ClusterIP
+# ---
+# # ---- Slot 1 : YOLO Pose Estimation ------------------------------------------
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: iot-vai-1
+#   namespace: ed5ge-rise-default
+#   labels:
+#     app: iot-vai-1
+#     component: iot-edge-pipeline
+#     vai-slot: "1"
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: iot-vai-1
+#   template:
+#     metadata:
+#       labels:
+#         app: iot-vai-1
+#         vai-slot: "1"
+#     spec:
+#       containers:
+#         - name: video-ai-service
+#           image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
+#           imagePullPolicy: Always
+#           ports:
+#             - containerPort: 8080
+#               name: websocket
+#           env:
+#             - name: INSTANCE_ID
+#               value: "1"
+#             - name: INSTANCE_LABEL
+#               value: "YOLO Pose"
+#             - name: RTSP_URL
+#               value: "rtsp://iot-mediamtx:8554/drone"
+#             - name: MODEL_PATH
+#               value: "yolo11n-pose.pt"
+#             - name: MODEL_CONF
+#               value: "0.5"
+#             - name: TARGET_FPS
+#               value: "30"
+#             - name: FRAME_WIDTH
+#               value: "640"
+#             - name: FRAME_HEIGHT
+#               value: "360"
+#             - name: JPEG_QUALITY
+#               value: "90"
+#             - name: MODEL_MAX_DET
+#               value: "10"
+#             - name: WS_PORT
+#               value: "8080"
+#             - name: LOG_INTERVAL
+#               value: "5"
+#             - name: RTSP_LATENCY_MS
+#               value: "0"
+#             - name: PYTHONFAULTHANDLER
+#               value: "0"
+#             - name: GST_DEBUG
+#               value: "0"
+#             - name: G_SLICE
+#               value: "always-malloc"
+#           resources:
+#             requests:
+#               memory: "4Gi"
+#               cpu: "2000m"
+#               nvidia.com/gpu: 1
+#             limits:
+#               memory: "4Gi"
+#               nvidia.com/gpu: 1
+#           livenessProbe:
+#             httpGet:
+#               path: /health
+#               port: 8080
+#             initialDelaySeconds: 120
+#             periodSeconds: 30
+#             timeoutSeconds: 10
+#           readinessProbe:
+#             httpGet:
+#               path: /health
+#               port: 8080
+#             initialDelaySeconds: 60
+#             periodSeconds: 10
+#             timeoutSeconds: 5
+#       nodeSelector:
+#         accelerator: nvidia-gtx-2080ti
+#       tolerations:
+#         - key: nvidia.com/gpu
+#           operator: Exists
+#           effect: NoSchedule
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: iot-vai-1
+#   namespace: ed5ge-rise-default
+#   labels:
+#     app: iot-vai-1
+# spec:
+#   selector:
+#     app: iot-vai-1
+#   ports:
+#     - port: 8080
+#       targetPort: 8080
+#       protocol: TCP
+#       name: websocket
+#   type: ClusterIP
 
----
-# ---- Slot 2 : YOLO Segmentation ---------------------------------------------
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: iot-vai-2
-  namespace: ed5ge-rise-default
-  labels:
-    app: iot-vai-2
-    component: iot-edge-pipeline
-    vai-slot: "2"
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: iot-vai-2
-  template:
-    metadata:
-      labels:
-        app: iot-vai-2
-        vai-slot: "2"
-    spec:
-      containers:
-        - name: video-ai-service
-          image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 8080
-              name: websocket
-          env:
-            - name: INSTANCE_ID
-              value: "2"
-            - name: INSTANCE_LABEL
-              value: "YOLO Segmentation"
-            - name: RTSP_URL
-              value: "rtsp://iot-mediamtx:8554/drone"
-            - name: MODEL_PATH
-              value: "yolo11n-seg.pt"
-            - name: MODEL_CONF
-              value: "0.5"
-            - name: TARGET_FPS
-              value: "30"
-            - name: FRAME_WIDTH
-              value: "640"
-            - name: FRAME_HEIGHT
-              value: "360"
-            - name: JPEG_QUALITY
-              value: "90"
-            - name: MODEL_MAX_DET
-              value: "10"
-            - name: WS_PORT
-              value: "8080"
-            - name: LOG_INTERVAL
-              value: "5"
-            - name: RTSP_LATENCY_MS
-              value: "0"
-            - name: PYTHONFAULTHANDLER
-              value: "0"
-            - name: GST_DEBUG
-              value: "0"
-            - name: G_SLICE
-              value: "always-malloc"
-          resources:
-            requests:
-              memory: "4Gi"
-              cpu: "2000m"
-              nvidia.com/gpu: 1
-            limits:
-              memory: "4Gi"
-              nvidia.com/gpu: 1
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 120
-            periodSeconds: 30
-            timeoutSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 60
-            periodSeconds: 10
-            timeoutSeconds: 5
-      nodeSelector:
-        accelerator: nvidia-gtx-2080ti
-      tolerations:
-        - key: nvidia.com/gpu
-          operator: Exists
-          effect: NoSchedule
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: iot-vai-2
-  namespace: ed5ge-rise-default
-  labels:
-    app: iot-vai-2
-spec:
-  selector:
-    app: iot-vai-2
-  ports:
-    - port: 8080
-      targetPort: 8080
-      protocol: TCP
-      name: websocket
-  type: ClusterIP
+# ---
+# # ---- Slot 2 : YOLO Segmentation ---------------------------------------------
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: iot-vai-2
+#   namespace: ed5ge-rise-default
+#   labels:
+#     app: iot-vai-2
+#     component: iot-edge-pipeline
+#     vai-slot: "2"
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: iot-vai-2
+#   template:
+#     metadata:
+#       labels:
+#         app: iot-vai-2
+#         vai-slot: "2"
+#     spec:
+#       containers:
+#         - name: video-ai-service
+#           image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
+#           imagePullPolicy: Always
+#           ports:
+#             - containerPort: 8080
+#               name: websocket
+#           env:
+#             - name: INSTANCE_ID
+#               value: "2"
+#             - name: INSTANCE_LABEL
+#               value: "YOLO Segmentation"
+#             - name: RTSP_URL
+#               value: "rtsp://iot-mediamtx:8554/drone"
+#             - name: MODEL_PATH
+#               value: "yolo11n-seg.pt"
+#             - name: MODEL_CONF
+#               value: "0.5"
+#             - name: TARGET_FPS
+#               value: "30"
+#             - name: FRAME_WIDTH
+#               value: "640"
+#             - name: FRAME_HEIGHT
+#               value: "360"
+#             - name: JPEG_QUALITY
+#               value: "90"
+#             - name: MODEL_MAX_DET
+#               value: "10"
+#             - name: WS_PORT
+#               value: "8080"
+#             - name: LOG_INTERVAL
+#               value: "5"
+#             - name: RTSP_LATENCY_MS
+#               value: "0"
+#             - name: PYTHONFAULTHANDLER
+#               value: "0"
+#             - name: GST_DEBUG
+#               value: "0"
+#             - name: G_SLICE
+#               value: "always-malloc"
+#           resources:
+#             requests:
+#               memory: "4Gi"
+#               cpu: "2000m"
+#               nvidia.com/gpu: 1
+#             limits:
+#               memory: "4Gi"
+#               nvidia.com/gpu: 1
+#           livenessProbe:
+#             httpGet:
+#               path: /health
+#               port: 8080
+#             initialDelaySeconds: 120
+#             periodSeconds: 30
+#             timeoutSeconds: 10
+#           readinessProbe:
+#             httpGet:
+#               path: /health
+#               port: 8080
+#             initialDelaySeconds: 60
+#             periodSeconds: 10
+#             timeoutSeconds: 5
+#       nodeSelector:
+#         accelerator: nvidia-gtx-2080ti
+#       tolerations:
+#         - key: nvidia.com/gpu
+#           operator: Exists
+#           effect: NoSchedule
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: iot-vai-2
+#   namespace: ed5ge-rise-default
+#   labels:
+#     app: iot-vai-2
+# spec:
+#   selector:
+#     app: iot-vai-2
+#   ports:
+#     - port: 8080
+#       targetPort: 8080
+#       protocol: TCP
+#       name: websocket
+#   type: ClusterIP
 
----
-# ---- Slot 3 : YOLO Classification -------------------------------------------
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: iot-vai-3
-  namespace: ed5ge-rise-default
-  labels:
-    app: iot-vai-3
-    component: iot-edge-pipeline
-    vai-slot: "3"
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: iot-vai-3
-  template:
-    metadata:
-      labels:
-        app: iot-vai-3
-        vai-slot: "3"
-    spec:
-      containers:
-        - name: video-ai-service
-          image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 8080
-              name: websocket
-          env:
-            - name: INSTANCE_ID
-              value: "3"
-            - name: INSTANCE_LABEL
-              value: "YOLO Classification"
-            - name: RTSP_URL
-              value: "rtsp://iot-mediamtx:8554/drone"
-            - name: MODEL_PATH
-              value: "yolo11n-cls.pt"
-            - name: MODEL_CONF
-              value: "0.5"
-            - name: TARGET_FPS
-              value: "30"
-            - name: FRAME_WIDTH
-              value: "640"
-            - name: FRAME_HEIGHT
-              value: "360"
-            - name: JPEG_QUALITY
-              value: "90"
-            - name: MODEL_MAX_DET
-              value: "10"
-            - name: WS_PORT
-              value: "8080"
-            - name: LOG_INTERVAL
-              value: "5"
-            - name: RTSP_LATENCY_MS
-              value: "0"
-            - name: PYTHONFAULTHANDLER
-              value: "0"
-            - name: GST_DEBUG
-              value: "0"
-            - name: G_SLICE
-              value: "always-malloc"
-          resources:
-            requests:
-              memory: "4Gi"
-              cpu: "2000m"
-              nvidia.com/gpu: 1
-            limits:
-              memory: "4Gi"
-              nvidia.com/gpu: 1
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 120
-            periodSeconds: 30
-            timeoutSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 60
-            periodSeconds: 10
-            timeoutSeconds: 5
-      nodeSelector:
-        accelerator: nvidia-gtx-2080ti
-      tolerations:
-        - key: nvidia.com/gpu
-          operator: Exists
-          effect: NoSchedule
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: iot-vai-3
-  namespace: ed5ge-rise-default
-  labels:
-    app: iot-vai-3
-spec:
-  selector:
-    app: iot-vai-3
-  ports:
-    - port: 8080
-      targetPort: 8080
-      protocol: TCP
-      name: websocket
-  type: ClusterIP
+# ---
+# # ---- Slot 3 : YOLO Classification -------------------------------------------
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: iot-vai-3
+#   namespace: ed5ge-rise-default
+#   labels:
+#     app: iot-vai-3
+#     component: iot-edge-pipeline
+#     vai-slot: "3"
+# spec:
+#   replicas: 1
+#   selector:
+#     matchLabels:
+#       app: iot-vai-3
+#   template:
+#     metadata:
+#       labels:
+#         app: iot-vai-3
+#         vai-slot: "3"
+#     spec:
+#       containers:
+#         - name: video-ai-service
+#           image: registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:option1
+#           imagePullPolicy: Always
+#           ports:
+#             - containerPort: 8080
+#               name: websocket
+#           env:
+#             - name: INSTANCE_ID
+#               value: "3"
+#             - name: INSTANCE_LABEL
+#               value: "YOLO Classification"
+#             - name: RTSP_URL
+#               value: "rtsp://iot-mediamtx:8554/drone"
+#             - name: MODEL_PATH
+#               value: "yolo11n-cls.pt"
+#             - name: MODEL_CONF
+#               value: "0.5"
+#             - name: TARGET_FPS
+#               value: "30"
+#             - name: FRAME_WIDTH
+#               value: "640"
+#             - name: FRAME_HEIGHT
+#               value: "360"
+#             - name: JPEG_QUALITY
+#               value: "90"
+#             - name: MODEL_MAX_DET
+#               value: "10"
+#             - name: WS_PORT
+#               value: "8080"
+#             - name: LOG_INTERVAL
+#               value: "5"
+#             - name: RTSP_LATENCY_MS
+#               value: "0"
+#             - name: PYTHONFAULTHANDLER
+#               value: "0"
+#             - name: GST_DEBUG
+#               value: "0"
+#             - name: G_SLICE
+#               value: "always-malloc"
+#           resources:
+#             requests:
+#               memory: "4Gi"
+#               cpu: "2000m"
+#               nvidia.com/gpu: 1
+#             limits:
+#               memory: "4Gi"
+#               nvidia.com/gpu: 1
+#           livenessProbe:
+#             httpGet:
+#               path: /health
+#               port: 8080
+#             initialDelaySeconds: 120
+#             periodSeconds: 30
+#             timeoutSeconds: 10
+#           readinessProbe:
+#             httpGet:
+#               path: /health
+#               port: 8080
+#             initialDelaySeconds: 60
+#             periodSeconds: 10
+#             timeoutSeconds: 5
+#       nodeSelector:
+#         accelerator: nvidia-gtx-2080ti
+#       tolerations:
+#         - key: nvidia.com/gpu
+#           operator: Exists
+#           effect: NoSchedule
+# ---
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: iot-vai-3
+#   namespace: ed5ge-rise-default
+#   labels:
+#     app: iot-vai-3
+# spec:
+#   selector:
+#     app: iot-vai-3
+#   ports:
+#     - port: 8080
+#       targetPort: 8080
+#       protocol: TCP
+#       name: websocket
+#   type: ClusterIP

@@ -13,18 +13,23 @@ Never use a saving-enabled run as your official latency measurements.
 
 ## How It Works
 
-The inference thread in `video-ai-service/app.py` already processes one frame at a time sequentially:
+The inference loop in `video-ai-service/app.py` (`process_frames()`) processes one frame at a time sequentially:
 
-1. Pull frame from leaky queue
-2. Run YOLO inference
-3. **[NEW]** If saving enabled, enqueue `(frame, result)` to save queue
-4. Repeat
+1. Pull latest frame from shared buffer
+2. Run YOLO inference (blocking call — holds the event loop)
+3. Parse results into `ai_data` dict via `_parse_results()`
+4. **[NEW]** If saving enabled, enqueue `(frame.copy(), ai_data)` to save queue
+5. JPEG encode, broadcast, repeat
 
-A separate save worker thread drains the save queue and writes pairs to disk. The inference thread is never blocked by disk I/O — the enqueue operation is a lightweight in-memory handoff relative to inference time.
+A separate save worker thread drains the save queue and writes pairs to disk. The inference loop is never blocked by disk I/O — the enqueue is a lightweight in-memory handoff (frame copy + queue put) relative to inference time (~10–50ms per frame).
 
 ### Why pairing is guaranteed
 
-Since the inference thread is single-threaded and sequential, the frame and result that get enqueued together always belong to the same inference cycle. No frame tagging or tracking is needed.
+`process_frames()` is single-threaded and sequential. The frame and `ai_data` enqueued together always belong to the same inference cycle — no frame tagging or tracking needed.
+
+### Why frame.copy() is required
+
+`np.frombuffer()` in the capture thread creates a view into the bytes object from `stdout.read()`. While each read produces a new bytes object, `frame.copy()` gives the save worker its own independent buffer that cannot be affected by anything the inference loop or capture thread does afterward.
 
 ---
 
@@ -32,57 +37,89 @@ Since the inference thread is single-threaded and sequential, the frame and resu
 
 ### 1. Add environment variable flag
 
-In `app.py`, read a flag at startup:
+In `app.py`, read flags at startup alongside existing env vars:
 
 ```python
 SAVE_EVAL_FRAMES = os.getenv("SAVE_EVAL_FRAMES", "0") == "1"
-SAVE_EVAL_PATH = os.getenv("SAVE_EVAL_PATH", "/data/eval")
+SAVE_EVAL_PATH   = os.getenv("SAVE_EVAL_PATH", "/data/eval")
 ```
 
-### 2. Add save queue and worker thread
+### 2. Add `import queue`
+
+`threading` and `json` are already imported. Add `queue` to the import block:
 
 ```python
 import queue
-import threading
-import json
+```
 
-save_queue = queue.Queue()  # unbounded — evaluation runs are short
+### 3. Add save queue and worker thread
 
-def save_worker():
+Add to `VideoAIService.__init__`:
+
+```python
+self._save_queue: queue.Queue = queue.Queue() if SAVE_EVAL_FRAMES else None
+self._save_thread = None
+```
+
+Add `_save_worker` method to `VideoAIService`:
+
+```python
+def _save_worker(self):
     os.makedirs(SAVE_EVAL_PATH, exist_ok=True)
     counter = 0
     while True:
-        item = save_queue.get()
+        item = self._save_queue.get()
         if item is None:  # shutdown signal
             break
-        frame, result = item
+        frame, ai_data = item
         sample_id = f"{counter:06d}"
-        # Save frame as JPEG to reduce memory footprint
-        cv2.imwrite(f"{SAVE_EVAL_PATH}/{sample_id}.jpg", frame)
-        # Save result as JSON
+        jpeg = encode_jpeg(frame)
+        with open(f"{SAVE_EVAL_PATH}/{sample_id}.jpg", "wb") as f:
+            f.write(jpeg)
         with open(f"{SAVE_EVAL_PATH}/{sample_id}.json", "w") as f:
-            json.dump(result, f)
+            json.dump(ai_data, f)
         counter += 1
-
-if SAVE_EVAL_FRAMES:
-    save_thread = threading.Thread(target=save_worker, daemon=True)
-    save_thread.start()
 ```
 
-### 3. Enqueue in inference loop
+**Note:** `encode_jpeg()` is used instead of `cv2.imwrite()`. `cv2` is only imported inside `__init__` to patch missing GUI methods and is not available in a worker thread. `encode_jpeg()` uses TurboJPEG/Pillow — the same path used for WebSocket transmission — and is available at module level.
 
-After `result = model(frame)`, add:
+### 4. Enqueue in inference loop
+
+In `process_frames()`, after `ai_data = self._parse_results(results)`, add:
 
 ```python
 if SAVE_EVAL_FRAMES:
-    save_queue.put((frame.copy(), serialize_result(result)))
+    self._save_queue.put((frame.copy(), ai_data))
 ```
 
-Use `frame.copy()` to avoid the inference thread and save worker sharing the same buffer reference.
+**Note:** Enqueue `ai_data` (the already-parsed dict), not the raw Ultralytics result object. `_parse_results()` already produces a JSON-serializable dict — no separate serialize step needed.
 
-### 4. Add environment variable to Kubernetes yaml
+### 5. Start and stop the save thread
 
-In `k8s/video-ai-service.yaml`, add to the env section of whichever slot you want to evaluate:
+In `start()`:
+
+```python
+if SAVE_EVAL_FRAMES:
+    self._save_thread = threading.Thread(
+        target=self._save_worker, daemon=False, name="eval-save"
+    )
+    self._save_thread.start()
+    logger.info(f"Eval saving enabled → {SAVE_EVAL_PATH}")
+```
+
+In `stop()`, flush the queue before shutdown:
+
+```python
+if self._save_thread is not None:
+    self._save_queue.put(None)   # shutdown signal
+    self._save_thread.join(timeout=30)
+```
+
+Using `daemon=False` and joining on stop ensures frames already enqueued are flushed to disk before the process exits.
+
+### 6. Add environment variables to Kubernetes yaml
+
+In `k8s/video-ai-service.yaml`, add to the env section of whichever slot(s) you want to evaluate:
 
 ```yaml
 - name: SAVE_EVAL_FRAMES
@@ -103,7 +140,7 @@ volumes:
       claimName: use-case-shared
 ```
 
-Verify the PVC name first: `kubectl get pvc -n ed5ge-rise-default`
+Verify the PVC name before applying: `kubectl get pvc -n ed5ge-rise-default`
 
 ---
 
@@ -122,7 +159,9 @@ The sequential sample IDs (`000000`, `000001`, ...) guarantee correct pairing �
 
 ## Notes
 
-- Save worker uses an unbounded queue — suitable for short evaluation runs
-- Raw BGR frames are ~700KB each at 640x360; saving as JPEG reduces this to ~30-50KB
+- Save worker uses an unbounded queue — suitable for short evaluation runs only
+- Raw BGR frames are ~700KB each at 640x360; `encode_jpeg()` reduces this to ~30–50KB
+- The frame copy + queue put adds negligible overhead relative to inference time (~10–50ms)
 - Disable saving (`SAVE_EVAL_FRAMES=0`) for all official latency measurements
-- Each slot can save to its own subdirectory under `/data/eval/` to avoid conflicts
+- Each slot should save to its own subdirectory under `/data/eval/` to avoid conflicts
+- `daemon=False` on the save thread ensures the queue is fully flushed before process exit

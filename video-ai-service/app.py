@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import queue
 import struct
 import time
 import threading
@@ -59,8 +60,10 @@ FRAME_HEIGHT    = int(os.environ.get('FRAME_HEIGHT', '360'))
 JPEG_QUALITY    = int(os.environ.get('JPEG_QUALITY', '80'))
 WS_PORT         = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL    = int(os.environ.get('LOG_INTERVAL', '5'))
-RTSP_LATENCY_MS = int(os.environ.get('RTSP_LATENCY_MS', '0'))
-GST_DECODER     = os.environ.get('GST_DECODER', '').strip()
+RTSP_LATENCY_MS  = int(os.environ.get('RTSP_LATENCY_MS', '0'))
+GST_DECODER      = os.environ.get('GST_DECODER', '').strip()
+SAVE_EVAL_FRAMES = os.getenv("SAVE_EVAL_FRAMES", "0") == "1"
+SAVE_EVAL_PATH   = os.getenv("SAVE_EVAL_PATH", "/data/eval")
 
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 3  # BGR
 
@@ -177,6 +180,10 @@ class VideoAIService:
         self._gst_proc: Optional[subprocess.Popen] = None
         self._cap_thread: Optional[threading.Thread] = None
 
+        # Accuracy evaluation frame saving
+        self._save_queue: Optional[queue.Queue] = queue.Queue() if SAVE_EVAL_FRAMES else None
+        self._save_thread: Optional[threading.Thread] = None
+
         # AI model
         import cv2
         if not hasattr(cv2, 'imshow'):
@@ -224,6 +231,27 @@ class VideoAIService:
         if 'world' in name:
             return 'detect'  # YOLO-World is a detector
         return 'detect'
+
+    # ------------------------------------------------------------------
+    # Accuracy evaluation save worker
+    # ------------------------------------------------------------------
+    def _save_worker(self):
+        os.makedirs(SAVE_EVAL_PATH, exist_ok=True)
+        logger.info(f"Eval save worker started → {SAVE_EVAL_PATH}")
+        counter = 0
+        while True:
+            item = self._save_queue.get()
+            if item is None:  # shutdown signal
+                break
+            frame, ai_data = item
+            sample_id = f"{counter:06d}"
+            jpeg = encode_jpeg(frame)
+            with open(f"{SAVE_EVAL_PATH}/{sample_id}.jpg", "wb") as f:
+                f.write(jpeg)
+            with open(f"{SAVE_EVAL_PATH}/{sample_id}.json", "w") as f:
+                json.dump(ai_data, f)
+            counter += 1
+        logger.info(f"Eval save worker stopped — {counter} pairs saved to {SAVE_EVAL_PATH}")
 
     # ------------------------------------------------------------------
     # GStreamer subprocess management
@@ -372,6 +400,9 @@ class VideoAIService:
             t1 = time.time()
             ai_data = self._parse_results(results)
             parse_ms = (time.time() - t1) * 1000
+
+            if SAVE_EVAL_FRAMES:
+                self._save_queue.put((frame.copy(), ai_data))
 
             # ---- JPEG encode ----
             t2 = time.time()
@@ -674,6 +705,12 @@ class VideoAIService:
         )
         self._cap_thread.start()
 
+        if SAVE_EVAL_FRAMES:
+            self._save_thread = threading.Thread(
+                target=self._save_worker, daemon=False, name="eval-save"
+            )
+            self._save_thread.start()
+
         # Inference + broadcast runs on the asyncio event loop
         asyncio.create_task(self.process_frames())
 
@@ -685,6 +722,9 @@ class VideoAIService:
         if self._cap_thread is not None:
             self._cap_thread.join(timeout=5.0)
         self._stop_gst()
+        if self._save_thread is not None:
+            self._save_queue.put(None)
+            self._save_thread.join(timeout=30)
 
 
 # ===================================================================
