@@ -62,8 +62,9 @@ WS_PORT         = int(os.environ.get('WS_PORT', '8080'))
 LOG_INTERVAL    = int(os.environ.get('LOG_INTERVAL', '5'))
 RTSP_LATENCY_MS  = int(os.environ.get('RTSP_LATENCY_MS', '0'))
 GST_DECODER      = os.environ.get('GST_DECODER', '').strip()
-SAVE_EVAL_FRAMES = os.getenv("SAVE_EVAL_FRAMES", "0") == "1"
-SAVE_EVAL_PATH   = os.getenv("SAVE_EVAL_PATH", "/data/eval")
+SAVE_EVAL_FRAMES      = os.getenv("SAVE_EVAL_FRAMES", "0") == "1"
+SAVE_EVAL_PATH        = os.getenv("SAVE_EVAL_PATH", "/data/eval")
+SAVE_EVAL_SAMPLE_RATE = int(os.getenv("SAVE_EVAL_SAMPLE_RATE", "1"))
 
 FRAME_BYTES = FRAME_WIDTH * FRAME_HEIGHT * 3  # BGR
 
@@ -183,6 +184,7 @@ class VideoAIService:
         # Accuracy evaluation frame saving
         self._save_queue: Optional[queue.Queue] = queue.Queue() if SAVE_EVAL_FRAMES else None
         self._save_thread: Optional[threading.Thread] = None
+        self._eval_cycle_counter: int = 0
 
         # AI model
         import cv2
@@ -402,7 +404,9 @@ class VideoAIService:
             parse_ms = (time.time() - t1) * 1000
 
             if SAVE_EVAL_FRAMES:
-                self._save_queue.put((frame.copy(), ai_data))
+                if self._eval_cycle_counter % SAVE_EVAL_SAMPLE_RATE == 0:
+                    self._save_queue.put((frame.copy(), ai_data))
+                self._eval_cycle_counter += 1
 
             # ---- JPEG encode ----
             t2 = time.time()

@@ -72,6 +72,8 @@ spec:
               value: "1"
             - name: SAVE_EVAL_PATH
               value: "/data/eval/slot-0"
+            - name: SAVE_EVAL_SAMPLE_RATE
+              value: "10"
           volumeMounts:
             - name: usecase-shared
               mountPath: /data
