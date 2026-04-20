@@ -6,6 +6,10 @@ kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx 
 
 kubectl delete deployment iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3
 
+# delete pairs
+
+rm -rf /usecase-shared/eval/slot-0/\*
+
 # then on the cluster
 
 kubectl apply -f k8s/
