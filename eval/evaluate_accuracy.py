@@ -25,9 +25,12 @@ from pathlib import Path
 
 try:
     from ultralytics import YOLO
-except ImportError:
-    print("ultralytics not found — installing ...")
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-U", "ultralytics"])
+except Exception:
+    print("Setting up ultralytics with headless OpenCV ...")
+    subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", "opencv-python"],
+                          stderr=subprocess.DEVNULL)
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
+                           "ultralytics", "opencv-python-headless"])
     from ultralytics import YOLO
 
 REFERENCE_MODEL  = "yolo26x.pt"
