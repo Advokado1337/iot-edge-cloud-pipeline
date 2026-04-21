@@ -31,12 +31,12 @@ try:
     import yaml
     from ultralytics import YOLO
 except Exception:
-    print("Setting up ultralytics with headless OpenCV ...")
+    print("Fixing OpenCV: replacing GUI build with headless ...")
     subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", "opencv-python"],
                           stderr=subprocess.DEVNULL)
     subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless"])
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "ultralytics", "pyyaml"])
-    print("Dependencies installed — restarting ...")
+    # Re-exec without reinstalling ultralytics (which would pull opencv-python back in)
+    print("Restarting ...")
     os.execv(sys.executable, [sys.executable] + sys.argv)
 
 REFERENCE_MODEL = "yolo26x.pt"
