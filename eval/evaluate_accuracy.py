@@ -1,11 +1,14 @@
 """
-Offline accuracy evaluation using Ultralytics built-in validator.
+Offline accuracy evaluation of the live yolo11n pipeline detections.
 
 Workflow:
-  1. Run yolo26x on saved JPGs to generate pseudo-GT label files
-  2. Build a temporary YOLO validation dataset from those labels
-  3. Run yolo11n.val() against pseudo-GT labels → standard mAP metrics
-  4. Save results.json in the trial directory and clean up temp files
+  1. Load saved (jpg, json) pairs from the trial directory.
+     The .json files contain the *live pipeline detections* produced by
+     yolo11n during the collection run — these are what we evaluate.
+  2. Run yolo26x on each .jpg to generate pseudo-ground-truth boxes.
+  3. Feed live detections and pseudo-GT into TorchMetrics
+     MeanAveragePrecision for verified mAP computation.
+  4. Save results.json in the trial directory.
 
 Usage:
     python evaluate_accuracy.py <trial_directory>
@@ -13,19 +16,19 @@ Usage:
 Example:
     python evaluate_accuracy.py /usecase-shared/eval/cloud-yolo11n-detect/trial-1
 
-Metrics are still pseudo-ground-truth based (yolo26x, not human annotations).
-Frame it in the thesis as: evaluation against a stronger reference model,
-not as absolute benchmark accuracy.
+Metrics are pseudo-ground-truth based (yolo26x as reference, not human
+annotations).
+
+mAP is computed by torchmetrics.detection.MeanAveragePrecision
+(Lightning AI / TorchMetrics library) — a widely used, verified
+implementation of the COCO mAP standard.
 """
 
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import traceback
-from glob import glob
 from pathlib import Path
 
 OPENCV_REPAIR_FLAG = "EVAL_OPENCV_REPAIR_ATTEMPTED"
@@ -36,239 +39,248 @@ OPENCV_PACKAGES = (
 )
 
 REFERENCE_MODEL = "yolo26x.pt"
-RT_MODEL        = "yolo11n.pt"
 CONF_THRESHOLD  = 0.7
 IOU_THRESHOLD   = 0.5
 
 
-def is_opencv_import_error(exc):
-    """Return True when an Ultralytics import failure looks OpenCV-related."""
-    error_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).lower()
-    return any(token in error_text for token in ("cv2", "opencv", "load_config_py3"))
+# ---------------------------------------------------------------------------
+# Bootstrap — guarded OpenCV self-repair (no infinite loop)
+# ---------------------------------------------------------------------------
+
+def _is_opencv_import_error(exc):
+    text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).lower()
+    return any(t in text for t in ("cv2", "opencv", "load_config_py3"))
 
 
-def repair_opencv_and_restart():
-    """Replace all OpenCV variants with the headless build, then restart once."""
-    print("Detected a broken OpenCV install while importing Ultralytics.")
-    print("Repairing environment: reinstalling opencv-python-headless ...")
-
+def _repair_opencv_and_restart():
+    print("Detected broken OpenCV. Reinstalling opencv-python-headless ...")
     subprocess.run(
         [sys.executable, "-m", "pip", "uninstall", "-y", *OPENCV_PACKAGES],
-        check=False,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-
     try:
-        subprocess.check_call(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--no-cache-dir",
-                "opencv-python-headless>=4.8.0",
-            ]
-        )
-    except subprocess.CalledProcessError as exc:
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install",
+            "--no-cache-dir", "opencv-python-headless>=4.8.0",
+        ])
+    except subprocess.CalledProcessError as e:
         raise RuntimeError(
-            "Automatic OpenCV repair failed.\n"
-            "Repair the environment manually with:\n"
-            f"  {sys.executable} -m pip uninstall -y {' '.join(OPENCV_PACKAGES)}\n"
-            f"  {sys.executable} -m pip install --no-cache-dir \"opencv-python-headless>=4.8.0\""
-        ) from exc
-
+            "Automatic OpenCV repair failed. Run manually:\n"
+            f"  pip uninstall -y {' '.join(OPENCV_PACKAGES)}\n"
+            "  pip install --no-cache-dir 'opencv-python-headless>=4.8.0'"
+        ) from e
     os.environ[OPENCV_REPAIR_FLAG] = "1"
-    print("Restarting evaluate_accuracy.py ...")
+    print("Restarting ...")
     os.execv(sys.executable, [sys.executable] + sys.argv)
 
 
-def load_runtime_dependencies():
-    """Import runtime dependencies with a single guarded OpenCV self-repair."""
-    try:
-        import yaml
-    except ImportError as exc:
-        raise RuntimeError(
-            "PyYAML is not installed.\n"
-            f"Install it with: {sys.executable} -m pip install pyyaml"
-        ) from exc
-
+def _load_deps():
+    """Import Ultralytics and TorchMetrics, repairing OpenCV at most once."""
     try:
         from ultralytics import YOLO
     except Exception as exc:
-        if is_opencv_import_error(exc):
+        if _is_opencv_import_error(exc):
             if os.environ.get(OPENCV_REPAIR_FLAG) == "1":
                 raise RuntimeError(
-                    "Ultralytics still failed to import after one automatic OpenCV repair attempt.\n"
-                    f"Latest error: {type(exc).__name__}: {exc}\n"
-                    "Repair the environment manually with:\n"
-                    f"  {sys.executable} -m pip uninstall -y {' '.join(OPENCV_PACKAGES)}\n"
-                    f"  {sys.executable} -m pip install --no-cache-dir \"opencv-python-headless>=4.8.0\""
+                    "Ultralytics still broken after OpenCV repair.\n"
+                    f"Error: {exc}\n"
+                    "Fix manually: pip install --no-cache-dir 'opencv-python-headless>=4.8.0'"
                 ) from exc
+            _repair_opencv_and_restart()
+        raise RuntimeError(f"Failed to import Ultralytics: {exc}") from exc
 
-            repair_opencv_and_restart()
+    try:
+        from torchmetrics.detection import MeanAveragePrecision
+    except ImportError:
+        print("Installing torchmetrics ...")
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install", "-q", "torchmetrics[detection]"
+        ])
+        from torchmetrics.detection import MeanAveragePrecision
 
-        raise RuntimeError(
-            "Failed to import Ultralytics.\n"
-            f"Original error: {type(exc).__name__}: {exc}"
-        ) from exc
-
-    return yaml, YOLO
-
-
-def bbox_to_yolo(bbox, img_w, img_h):
-    """Convert [x1, y1, x2, y2] pixel bbox to YOLO normalised format."""
-    x1, y1, x2, y2 = bbox
-    xc = (x1 + x2) / 2 / img_w
-    yc = (y1 + y2) / 2 / img_h
-    w  = (x2 - x1) / img_w
-    h  = (y2 - y1) / img_h
-    return xc, yc, w, h
+    import torch
+    return YOLO, MeanAveragePrecision, torch
 
 
-def generate_pseudo_labels(ref_model, jpg_files, labels_dir):
-    """Run yolo26x on all frames and write YOLO-format label files."""
-    print(f"Generating pseudo-GT labels with {REFERENCE_MODEL} ...")
-    for i, jpg_path in enumerate(jpg_files):
-        results = ref_model(jpg_path, conf=CONF_THRESHOLD, verbose=False)
+# ---------------------------------------------------------------------------
+# Core evaluation
+# ---------------------------------------------------------------------------
+
+def evaluate(trial_path, YOLO, MeanAveragePrecision, torch):
+    jpg_files = sorted(trial_path.glob("*.jpg"))
+    if not jpg_files:
+        print(f"No .jpg files found in {trial_path}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"Found {len(jpg_files)} frames in {trial_path}")
+
+    # ------------------------------------------------------------------
+    # Step 1 — Load live detections from saved .json files
+    # ------------------------------------------------------------------
+    live = {}
+    missing_json = 0
+    for jpg in jpg_files:
+        json_path = jpg.with_suffix(".json")
+        if not json_path.exists():
+            missing_json += 1
+            live[jpg.stem] = []
+            continue
+        data = json.loads(json_path.read_text())
+        live[jpg.stem] = data.get("detections", [])
+
+    if missing_json:
+        print(f"Warning: {missing_json}/{len(jpg_files)} frames have no .json — treated as no detections")
+
+    # ------------------------------------------------------------------
+    # Step 2 — Run yolo26x on every .jpg to build pseudo-GT
+    # ------------------------------------------------------------------
+    print(f"\nGenerating pseudo-GT with {REFERENCE_MODEL} (conf={CONF_THRESHOLD}) ...")
+    ref_model = YOLO(REFERENCE_MODEL)
+
+    gt = {}
+    for i, jpg in enumerate(jpg_files):
+        results = ref_model(str(jpg), conf=CONF_THRESHOLD, verbose=False)
         result  = results[0]
-        img_h, img_w = result.orig_shape
-
-        label_path = labels_dir / (Path(jpg_path).stem + ".txt")
-        lines = []
+        names   = result.names or {}
+        boxes   = []
         if result.boxes is not None:
             for box in result.boxes:
-                cls_id       = int(box.cls[0])
-                xyxy         = box.xyxy[0].tolist()
-                xc, yc, w, h = bbox_to_yolo(xyxy, img_w, img_h)
-                lines.append(f"{cls_id} {xc:.6f} {yc:.6f} {w:.6f} {h:.6f}")
-
-        with open(label_path, "w") as f:
-            f.write("\n".join(lines))
-
+                boxes.append({
+                    "label": names.get(int(box.cls[0]), str(int(box.cls[0]))),
+                    "label_id": int(box.cls[0]),
+                    "bbox": box.xyxy[0].tolist(),
+                })
+        gt[jpg.stem] = boxes
         if (i + 1) % 50 == 0:
-            print(f"  Labelled {i + 1}/{len(jpg_files)} frames ...")
+            print(f"  {i + 1}/{len(jpg_files)} frames labelled ...")
+
+    # ------------------------------------------------------------------
+    # Step 3 — Build class index
+    # Union of GT and live classes so FPs against unseen-GT classes
+    # are not silently dropped from the metric.
+    # ------------------------------------------------------------------
+    gt_labels   = {b["label"] for boxes in gt.values()   for b in boxes}
+    live_labels = {d["label"] for dets  in live.values() for d in dets
+                   if d["confidence"] >= CONF_THRESHOLD}
+    all_labels  = sorted(gt_labels | live_labels)
+    label_to_id = {lbl: i for i, lbl in enumerate(all_labels)}
+
+    print(f"\nClasses evaluated: {all_labels}")
+
+    # ------------------------------------------------------------------
+    # Step 4 — Feed into TorchMetrics MeanAveragePrecision
+    # ------------------------------------------------------------------
+    metric = MeanAveragePrecision(iou_thresholds=[IOU_THRESHOLD], class_metrics=True)
+
+    for stem in [jpg.stem for jpg in jpg_files]:
+        frame_live = live.get(stem, [])
+        frame_gt   = gt.get(stem, [])
+
+        # Live detections — what the pipeline actually produced at runtime
+        pred_boxes  = []
+        pred_scores = []
+        pred_labels = []
+        for det in frame_live:
+            if det["confidence"] < CONF_THRESHOLD:
+                continue
+            if det["label"] not in label_to_id:
+                continue
+            pred_boxes.append(det["bbox"])
+            pred_scores.append(det["confidence"])
+            pred_labels.append(label_to_id[det["label"]])
+
+        # Pseudo-GT boxes from yolo26x
+        gt_boxes  = []
+        gt_labels_list = []
+        for b in frame_gt:
+            gt_boxes.append(b["bbox"])
+            gt_labels_list.append(label_to_id[b["label"]])
+
+        preds = [{
+            "boxes":  torch.tensor(pred_boxes,  dtype=torch.float32) if pred_boxes  else torch.zeros((0, 4)),
+            "scores": torch.tensor(pred_scores, dtype=torch.float32) if pred_scores else torch.zeros((0,)),
+            "labels": torch.tensor(pred_labels, dtype=torch.int64)   if pred_labels else torch.zeros((0,), dtype=torch.int64),
+        }]
+        target = [{
+            "boxes":  torch.tensor(gt_boxes,       dtype=torch.float32) if gt_boxes       else torch.zeros((0, 4)),
+            "labels": torch.tensor(gt_labels_list, dtype=torch.int64)   if gt_labels_list else torch.zeros((0,), dtype=torch.int64),
+        }]
+
+        metric.update(preds, target)
+
+    # ------------------------------------------------------------------
+    # Step 5 — Compute and report results
+    # ------------------------------------------------------------------
+    print("\nComputing mAP (TorchMetrics) ...")
+    result = metric.compute()
+
+    map50    = round(float(result["map"]),    4)
+    map50_95 = round(float(result.get("map_50", result["map"])), 4)
+
+    # Per-class AP
+    per_class_ap   = result.get("map_per_class",   [])
+    per_class_prec = result.get("mar_100_per_class", [])  # TorchMetrics naming
+
+    per_class_results = {}
+    for i, lbl in enumerate(all_labels):
+        ap = round(float(per_class_ap[i]),   4) if i < len(per_class_ap)   else 0.0
+        per_class_results[lbl] = {"ap50": ap}
+
+    print(f"\n{'Class':<20} {'AP@0.5':>10}")
+    print("-" * 32)
+    for lbl in sorted(per_class_results):
+        print(f"{lbl:<20} {per_class_results[lbl]['ap50']:>10.4f}")
+    print("-" * 32)
+    print(f"{'mAP@0.5':<20} {map50:>10.4f}")
+
+    print("\nTab-separated for Excel paste:")
+    print("Class\tAP@0.5")
+    for lbl in sorted(per_class_results):
+        print(f"{lbl}\t{per_class_results[lbl]['ap50']:.4f}")
+    print(f"mAP@0.5\t{map50:.4f}")
+
+    print(f"\nFull TorchMetrics result dict: {result}")
+
+    output = {
+        "trial_dir":       str(trial_path),
+        "reference_model": REFERENCE_MODEL,
+        "rt_model":        "yolo11n (live pipeline detections from .json)",
+        "map_library":     "torchmetrics.detection.MeanAveragePrecision",
+        "conf_threshold":  CONF_THRESHOLD,
+        "iou_threshold":   IOU_THRESHOLD,
+        "note": (
+            "AP is computed over live detections already filtered at runtime conf threshold. "
+            "mAP reflects agreement with the reference model, not human-annotated ground truth."
+        ),
+        "total_frames": len(jpg_files),
+        "missing_json": missing_json,
+        "classes":      all_labels,
+        "map50":        map50,
+        "per_class":    per_class_results,
+    }
+    results_path = trial_path / "results.json"
+    results_path.write_text(json.dumps(output, indent=2))
+    print(f"\nResults saved to {results_path}")
 
 
-def main(trial_dir):
+def main():
+    if len(sys.argv) != 2:
+        print("Usage: python evaluate_accuracy.py <trial_directory>")
+        sys.exit(1)
+
     try:
-        yaml, YOLO = load_runtime_dependencies()
+        YOLO, MeanAveragePrecision, torch = _load_deps()
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)
 
-    trial_path = Path(trial_dir).resolve()
+    trial_path = Path(sys.argv[1]).resolve()
     if not trial_path.exists():
-        print(f"Directory not found: {trial_dir}")
+        print(f"Directory not found: {sys.argv[1]}", file=sys.stderr)
         sys.exit(1)
 
-    jpg_files = sorted(glob(str(trial_path / "*.jpg")))
-    if not jpg_files:
-        print(f"No .jpg files found in {trial_dir}")
-        sys.exit(1)
-
-    print(f"Found {len(jpg_files)} frames in {trial_dir}")
-
-    print(f"Loading reference model: {REFERENCE_MODEL}")
-    ref_model = YOLO(REFERENCE_MODEL)
-    names     = ref_model.names  # {0: 'person', 1: 'bicycle', ...}
-
-    tmp_dir    = Path(tempfile.mkdtemp(prefix="eval_dataset_"))
-    images_dir = tmp_dir / "images" / "val"
-    labels_dir = tmp_dir / "labels" / "val"
-    images_dir.mkdir(parents=True)
-    labels_dir.mkdir(parents=True)
-
-    try:
-        for jpg in jpg_files:
-            target = images_dir / Path(jpg).name
-            try:
-                os.symlink(jpg, target)
-            except (AttributeError, NotImplementedError, OSError):
-                shutil.copy2(jpg, target)
-
-        generate_pseudo_labels(ref_model, jpg_files, labels_dir)
-
-        # Write dataset YAML
-        dataset_yaml = tmp_dir / "dataset.yaml"
-        with open(dataset_yaml, "w") as f:
-            yaml.dump({
-                "path":  str(tmp_dir),
-                "train": "images/val",
-                "val":   "images/val",
-                "nc":    len(names),
-                "names": [names[i] for i in range(len(names))],
-            }, f)
-
-        # Run validation with the real-time model
-        print(f"\nRunning validation: {RT_MODEL} vs pseudo-GT labels ...")
-        rt_model = YOLO(RT_MODEL)
-        metrics  = rt_model.val(
-            data=str(dataset_yaml),
-            conf=CONF_THRESHOLD,
-            iou=IOU_THRESHOLD,
-            split="val",
-            verbose=False,
-            plots=False,
-        )
-
-        map50    = round(float(metrics.box.map50), 4)
-        map50_95 = round(float(metrics.box.map),   4)
-
-        # Per-class breakdown
-        per_class = {}
-        for i, cls_idx in enumerate(metrics.ap_class_index):
-            label = names.get(int(cls_idx), str(cls_idx))
-            per_class[label] = {
-                "precision": round(float(metrics.box.p[i]),    4),
-                "recall":    round(float(metrics.box.r[i]),    4),
-                "ap50":      round(float(metrics.box.ap50[i]), 4),
-            }
-
-        # Print table
-        print(f"\n{'Class':<20} {'Precision':>10} {'Recall':>10} {'AP@0.5':>10}")
-        print("-" * 55)
-        for label, m in sorted(per_class.items()):
-            print(
-                f"{label:<20} "
-                f"{m['precision']:>10.4f} "
-                f"{m['recall']:>10.4f} "
-                f"{m['ap50']:>10.4f}"
-            )
-        print("-" * 55)
-        print(f"{'mAP@0.5':<20} {'':>10} {'':>10} {map50:>10.4f}")
-        print(f"{'mAP@0.5:0.95':<20} {'':>10} {'':>10} {map50_95:>10.4f}")
-
-        print("\nTab-separated for Excel paste:")
-        print("Class\tPrecision\tRecall\tAP@0.5")
-        for label, m in sorted(per_class.items()):
-            print(f"{label}\t{m['precision']:.4f}\t{m['recall']:.4f}\t{m['ap50']:.4f}")
-        print(f"mAP@0.5\t\t\t{map50:.4f}")
-        print(f"mAP@0.5:0.95\t\t\t{map50_95:.4f}")
-
-        # Save results
-        output = {
-            "trial_dir":       str(trial_path),
-            "reference_model": REFERENCE_MODEL,
-            "rt_model":        RT_MODEL,
-            "conf_threshold":  CONF_THRESHOLD,
-            "iou_threshold":   IOU_THRESHOLD,
-            "total_frames":    len(jpg_files),
-            "map50":           map50,
-            "map50_95":        map50_95,
-            "per_class":       per_class,
-        }
-        results_path = trial_path / "results.json"
-        with open(results_path, "w") as f:
-            json.dump(output, f, indent=2)
-        print(f"\nResults saved to {results_path}")
-
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+    evaluate(trial_path, YOLO, MeanAveragePrecision, torch)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python evaluate_accuracy.py <trial_directory>")
-        sys.exit(1)
-    main(sys.argv[1])
+    main()
