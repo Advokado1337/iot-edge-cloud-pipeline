@@ -24,27 +24,96 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from glob import glob
 from pathlib import Path
 
-try:
-    import yaml
-    from ultralytics import YOLO
-except Exception:
-    print("Fixing OpenCV: replacing GUI build with headless ...")
-    subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", "opencv-python"],
-                          stderr=subprocess.DEVNULL)
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless"])
-    # Re-exec without reinstalling ultralytics (which would pull opencv-python back in)
-    print("Restarting ...")
-    os.execv(sys.executable, [sys.executable] + sys.argv)
+OPENCV_REPAIR_FLAG = "EVAL_OPENCV_REPAIR_ATTEMPTED"
+OPENCV_PACKAGES = (
+    "opencv-python",
+    "opencv-contrib-python",
+    "opencv-python-headless",
+)
 
 REFERENCE_MODEL = "yolo26x.pt"
 RT_MODEL        = "yolo11n.pt"
 CONF_THRESHOLD  = 0.7
 IOU_THRESHOLD   = 0.5
-FRAME_WIDTH     = 640
-FRAME_HEIGHT    = 360
+
+
+def is_opencv_import_error(exc):
+    """Return True when an Ultralytics import failure looks OpenCV-related."""
+    error_text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).lower()
+    return any(token in error_text for token in ("cv2", "opencv", "load_config_py3"))
+
+
+def repair_opencv_and_restart():
+    """Replace all OpenCV variants with the headless build, then restart once."""
+    print("Detected a broken OpenCV install while importing Ultralytics.")
+    print("Repairing environment: reinstalling opencv-python-headless ...")
+
+    subprocess.run(
+        [sys.executable, "-m", "pip", "uninstall", "-y", *OPENCV_PACKAGES],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    try:
+        subprocess.check_call(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--no-cache-dir",
+                "opencv-python-headless>=4.8.0",
+            ]
+        )
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(
+            "Automatic OpenCV repair failed.\n"
+            "Repair the environment manually with:\n"
+            f"  {sys.executable} -m pip uninstall -y {' '.join(OPENCV_PACKAGES)}\n"
+            f"  {sys.executable} -m pip install --no-cache-dir \"opencv-python-headless>=4.8.0\""
+        ) from exc
+
+    os.environ[OPENCV_REPAIR_FLAG] = "1"
+    print("Restarting evaluate_accuracy.py ...")
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
+def load_runtime_dependencies():
+    """Import runtime dependencies with a single guarded OpenCV self-repair."""
+    try:
+        import yaml
+    except ImportError as exc:
+        raise RuntimeError(
+            "PyYAML is not installed.\n"
+            f"Install it with: {sys.executable} -m pip install pyyaml"
+        ) from exc
+
+    try:
+        from ultralytics import YOLO
+    except Exception as exc:
+        if is_opencv_import_error(exc):
+            if os.environ.get(OPENCV_REPAIR_FLAG) == "1":
+                raise RuntimeError(
+                    "Ultralytics still failed to import after one automatic OpenCV repair attempt.\n"
+                    f"Latest error: {type(exc).__name__}: {exc}\n"
+                    "Repair the environment manually with:\n"
+                    f"  {sys.executable} -m pip uninstall -y {' '.join(OPENCV_PACKAGES)}\n"
+                    f"  {sys.executable} -m pip install --no-cache-dir \"opencv-python-headless>=4.8.0\""
+                ) from exc
+
+            repair_opencv_and_restart()
+
+        raise RuntimeError(
+            "Failed to import Ultralytics.\n"
+            f"Original error: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    return yaml, YOLO
 
 
 def bbox_to_yolo(bbox, img_w, img_h):
@@ -63,6 +132,7 @@ def generate_pseudo_labels(ref_model, jpg_files, labels_dir):
     for i, jpg_path in enumerate(jpg_files):
         results = ref_model(jpg_path, conf=CONF_THRESHOLD, verbose=False)
         result  = results[0]
+        img_h, img_w = result.orig_shape
 
         label_path = labels_dir / (Path(jpg_path).stem + ".txt")
         lines = []
@@ -70,7 +140,7 @@ def generate_pseudo_labels(ref_model, jpg_files, labels_dir):
             for box in result.boxes:
                 cls_id       = int(box.cls[0])
                 xyxy         = box.xyxy[0].tolist()
-                xc, yc, w, h = bbox_to_yolo(xyxy, FRAME_WIDTH, FRAME_HEIGHT)
+                xc, yc, w, h = bbox_to_yolo(xyxy, img_w, img_h)
                 lines.append(f"{cls_id} {xc:.6f} {yc:.6f} {w:.6f} {h:.6f}")
 
         with open(label_path, "w") as f:
@@ -81,6 +151,12 @@ def generate_pseudo_labels(ref_model, jpg_files, labels_dir):
 
 
 def main(trial_dir):
+    try:
+        yaml, YOLO = load_runtime_dependencies()
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
+
     trial_path = Path(trial_dir).resolve()
     if not trial_path.exists():
         print(f"Directory not found: {trial_dir}")
@@ -104,9 +180,12 @@ def main(trial_dir):
     labels_dir.mkdir(parents=True)
 
     try:
-        # Link images into the temp dataset (no copying)
         for jpg in jpg_files:
-            os.symlink(jpg, images_dir / Path(jpg).name)
+            target = images_dir / Path(jpg).name
+            try:
+                os.symlink(jpg, target)
+            except (AttributeError, NotImplementedError, OSError):
+                shutil.copy2(jpg, target)
 
         generate_pseudo_labels(ref_model, jpg_files, labels_dir)
 
