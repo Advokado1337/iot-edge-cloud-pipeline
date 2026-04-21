@@ -34,8 +34,14 @@ except Exception:
     print("Setting up ultralytics with headless OpenCV ...")
     subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", "opencv-python"],
                           stderr=subprocess.DEVNULL)
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
-                           "ultralytics", "opencv-python-headless"])
+    # Install headless first so ultralytics doesn't pull in the GUI build
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless"])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "ultralytics", "pyyaml"])
+    # Clear broken cv2 / ultralytics entries from the module cache
+    import sys as _sys
+    for _mod in list(_sys.modules.keys()):
+        if "cv2" in _mod or "ultralytics" in _mod:
+            del _sys.modules[_mod]
     import yaml
     from ultralytics import YOLO
 
