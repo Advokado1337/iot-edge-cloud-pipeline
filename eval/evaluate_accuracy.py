@@ -194,6 +194,7 @@ def main(trial_dir):
         with open(dataset_yaml, "w") as f:
             yaml.dump({
                 "path":  str(tmp_dir),
+                "train": "images/val",
                 "val":   "images/val",
                 "nc":    len(names),
                 "names": [names[i] for i in range(len(names))],
