@@ -214,8 +214,7 @@ def evaluate(trial_path, YOLO, MeanAveragePrecision, torch):
     print("\nComputing mAP (TorchMetrics) ...")
     result = metric.compute()
 
-    map50    = round(float(result["map"]),    4)
-    map50_95 = round(float(result.get("map_50", result["map"])), 4)
+    map50 = round(float(result["map"]), 4)
 
     # Per-class AP
     per_class_ap   = result.get("map_per_class",   [])
