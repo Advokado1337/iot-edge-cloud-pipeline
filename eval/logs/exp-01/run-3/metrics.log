@@ -1,0 +1,23 @@
+ [12:22:35] INFO: FPS: 25.0 | PipeWait: 22.3ms | Queue: 24.7ms | Inference: 21.2ms | Parse: 0.73ms | Encode: 2.5ms | Broadcast: 6.7ms | Total: 31.2ms | Dropped: 1322/14625 (9.0%) | Clients: 1 | Task: detect | Detections(3): ['potted plant', 'chair']
+[12:22:38] INFO: 10.10.116.17 [22/Apr/2026:12:22:38 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:22:40] INFO: FPS: 29.0 | PipeWait: 48.9ms | Queue: 9.6ms | Inference: 15.1ms | Parse: 0.01ms | Encode: 2.1ms | Broadcast: 4.8ms | Total: 22.0ms | Dropped: 1335/14775 (9.0%) | Clients: 1 | Task: detect | Detections(0): []
+[12:22:45] INFO: FPS: 29.0 | PipeWait: 34.6ms | Queue: 11.8ms | Inference: 18.6ms | Parse: 0.75ms | Encode: 2.3ms | Broadcast: 5.2ms | Total: 27.0ms | Dropped: 1348/14925 (9.0%) | Clients: 1 | Task: detect | Detections(3): ['potted plant', 'chair']
+[12:22:48] INFO: 10.10.116.17 [22/Apr/2026:12:22:48 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:22:48] INFO: 10.10.116.17 [22/Apr/2026:12:22:48 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:22:50] INFO: FPS: 28.0 | PipeWait: 30.7ms | Queue: 11.8ms | Inference: 20.0ms | Parse: 0.41ms | Encode: 2.2ms | Broadcast: 5.6ms | Total: 28.4ms | Dropped: 1362/15076 (9.0%) | Clients: 1 | Task: detect | Detections(1): ['couch']
+[12:22:55] INFO: FPS: 26.0 | PipeWait: 2.2ms | Queue: 1.4ms | Inference: 17.2ms | Parse: 0.01ms | Encode: 1.9ms | Broadcast: 2.4ms | Total: 21.5ms | Dropped: 1377/15227 (9.0%) | Clients: 1 | Task: detect | Detections(0): []
+[12:22:58] INFO: 10.10.116.17 [22/Apr/2026:12:22:58 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:23:00] INFO: FPS: 28.0 | PipeWait: 57.4ms | Queue: 0.3ms | Inference: 21.2ms | Parse: 0.02ms | Encode: 2.5ms | Broadcast: 5.4ms | Total: 29.2ms | Dropped: 1386/15377 (9.0%) | Clients: 1 | Task: detect | Detections(0): []
+[12:23:05] INFO: FPS: 29.0 | PipeWait: 32.3ms | Queue: 20.8ms | Inference: 18.8ms | Parse: 0.02ms | Encode: 2.2ms | Broadcast: 4.5ms | Total: 25.6ms | Dropped: 1396/15528 (9.0%) | Clients: 1 | Task: detect | Detections(0): []
+[12:23:08] INFO: 10.10.116.17 [22/Apr/2026:12:23:08 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:23:10] INFO: FPS: 29.0 | PipeWait: 31.8ms | Queue: 13.7ms | Inference: 23.2ms | Parse: 0.04ms | Encode: 2.6ms | Broadcast: 5.5ms | Total: 31.4ms | Dropped: 1408/15678 (9.0%) | Clients: 1 | Task: detect | Detections(0): []
+[12:23:15] INFO: FPS: 28.0 | PipeWait: 29.8ms | Queue: 15.1ms | Inference: 18.1ms | Parse: 0.01ms | Encode: 2.1ms | Broadcast: 4.2ms | Total: 24.5ms | Dropped: 1420/15830 (9.0%) | Clients: 1 | Task: detect | Detections(0): []
+[12:23:18] INFO: 10.10.116.17 [22/Apr/2026:12:23:18 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:23:18] INFO: 10.10.116.17 [22/Apr/2026:12:23:18 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:23:20] INFO: FPS: 28.0 | PipeWait: 37.4ms | Queue: 6.9ms | Inference: 16.2ms | Parse: 0.32ms | Encode: 1.8ms | Broadcast: 5.0ms | Total: 23.5ms | Dropped: 1430/15979 (8.9%) | Clients: 1 | Task: detect | Detections(1): ['person']
+[12:23:24] WARNING: Incomplete frame read — reconnecting ...
+[12:23:28] INFO: 10.10.116.17 [22/Apr/2026:12:23:28 +0000] "GET /health HTTP/1.1" 200 363 "-" "kube-probe/1.28"
+[12:23:29] INFO: Selected H.264 decoder: avdec_h264
+[12:23:29] INFO: GStreamer command: gst-launch-1.0 -q -e rtspsrc location=rtsp://iot-mediamtx:8554/drone latency=0 protocols=tcp drop-on-latency=true do-retransmission=false ! rtph264depay ! h264parse ! avdec_h264 ! videoconvert ! videoscale ! video/x-raw,format=BGR,width=640,height=360 ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 ! fdsink fd=1
+[12:23:29] INFO: GStreamer subprocess started (pid=216)
+[12:23:29] WARNING: Incomplete frame read — reconnecting ...
