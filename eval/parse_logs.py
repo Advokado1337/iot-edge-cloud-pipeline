@@ -61,7 +61,7 @@ def parse_log(filepath):
         "drop_pct":   [],
     }
 
-    with open(filepath, "r") as f:
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             if "FPS:" not in line:
                 continue
