@@ -55,7 +55,7 @@ spec:
             - name: JPEG_QUALITY
               value: "90"
             - name: MODEL_MAX_DET
-              value: "5"
+              value: "10"
             - name: WS_PORT
               value: "8080"
             - name: LOG_INTERVAL
@@ -71,7 +71,7 @@ spec:
             - name: SAVE_EVAL_FRAMES
               value: "1"
             - name: SAVE_EVAL_PATH
-              value: "/data/eval/slot-0"
+              value: "/data/eval/exp-01/run-1"
             - name: SAVE_EVAL_SAMPLE_RATE
               value: "20"
           volumeMounts:

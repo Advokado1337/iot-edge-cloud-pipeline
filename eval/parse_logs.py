@@ -41,6 +41,13 @@ def mean(values):
     return sum(values) / len(values) if values else 0.0
 
 
+def stdev(values):
+    if len(values) < 2:
+        return 0.0
+    m = mean(values)
+    return (sum((x - m) ** 2 for x in values) / (len(values) - 1)) ** 0.5
+
+
 def parse_log(filepath):
     metrics = {
         "fps":        [],
@@ -81,12 +88,19 @@ def print_summary(metrics):
         print("No metric lines found. Check that the log file contains FPS: lines.")
         return
 
-    print(f"\nParsed {n} metric lines\n")
-    print(f"{'Metric':<20} {'Mean':>10} {'P95':>10} {'Min':>10} {'Max':>10}")
-    print("-" * 55)
+    # Compute G2A = PipeWait + Queue per sample
+    g2a = [pw + q for pw, q in zip(metrics["pipe_wait"], metrics["queue"])]
 
-    rows = [
+    # ----------------------------------------------------------------
+    # Human-readable full breakdown
+    # ----------------------------------------------------------------
+    print(f"\nParsed {n} metric lines\n")
+    print(f"{'Metric':<20} {'Mean':>10} {'StdDev':>10} {'P95':>10} {'Min':>10} {'Max':>10}")
+    print("-" * 65)
+
+    all_rows = [
         ("FPS",           "fps",        ""),
+        ("G2A (ms)",      None,         "ms"),
         ("PipeWait (ms)", "pipe_wait",  "ms"),
         ("Queue (ms)",    "queue",      "ms"),
         ("Inference (ms)","inference",  "ms"),
@@ -97,24 +111,54 @@ def print_summary(metrics):
         ("Drop %",        "drop_pct",   "%"),
     ]
 
-    for label, key, unit in rows:
-        vals = metrics[key]
+    for label, key, unit in all_rows:
+        vals = g2a if key is None else metrics[key]
         print(
             f"{label:<20} "
             f"{mean(vals):>9.2f} "
+            f"{stdev(vals):>9.2f} "
             f"{percentile(vals, 95):>9.2f} "
             f"{min(vals):>9.2f} "
             f"{max(vals):>9.2f}"
         )
 
+    # ----------------------------------------------------------------
+    # Excel paste — main sheet columns (matches thesis table structure)
+    # Columns: G2A mean, G2A P95, Total mean, Total P95,
+    #          Inference mean, Inference P95, FPS mean, Drop % mean
+    # Fill in manually: Exp ID, Run#, Network, Deployment, Model,
+    #                   G2G (manual), mAP@0.5 (evaluate_accuracy.py)
+    # ----------------------------------------------------------------
     print()
-    print("Tab-separated for Excel paste:")
-    print("Metric\tMean\tP95\tMin\tMax")
-    for label, key, unit in rows:
-        vals = metrics[key]
+    print("=" * 65)
+    print("EXCEL PASTE — main sheet (fill Exp ID / Run / Network / Deployment / Model / G2G / mAP manually)")
+    print("=" * 65)
+    print("G2A mean\tG2A P95\tTotal mean\tTotal P95\tInference mean\tInference P95\tFPS mean\tDrop % mean")
+    print(
+        f"{mean(g2a):.2f}\t"
+        f"{percentile(g2a, 95):.2f}\t"
+        f"{mean(metrics['total']):.2f}\t"
+        f"{percentile(metrics['total'], 95):.2f}\t"
+        f"{mean(metrics['inference']):.2f}\t"
+        f"{percentile(metrics['inference'], 95):.2f}\t"
+        f"{mean(metrics['fps']):.2f}\t"
+        f"{mean(metrics['drop_pct']):.2f}"
+    )
+
+    # ----------------------------------------------------------------
+    # Excel paste — detail sheet (full breakdown for appendix)
+    # ----------------------------------------------------------------
+    print()
+    print("=" * 65)
+    print("EXCEL PASTE — detail sheet")
+    print("=" * 65)
+    print("Metric\tMean\tStdDev\tP95\tMin\tMax")
+    for label, key, unit in all_rows:
+        vals = g2a if key is None else metrics[key]
         print(
             f"{label}\t"
             f"{mean(vals):.2f}\t"
+            f"{stdev(vals):.2f}\t"
             f"{percentile(vals, 95):.2f}\t"
             f"{min(vals):.2f}\t"
             f"{max(vals):.2f}"
