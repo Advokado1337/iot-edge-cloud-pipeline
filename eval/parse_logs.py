@@ -4,9 +4,12 @@ Parse video-ai-service log output and compute summary statistics.
 Usage:
     python parse_logs.py <logfile>
 
-The log file should contain lines copied from Rancher or kubectl logs.
+The log file should contain lines copied from Rancher or kubectl logs,
+trimmed to the steady-state window only (remove warmup lines first).
 Only lines containing pipeline metrics (FPS: ...) are parsed.
-Health check and other lines are ignored.
+
+Drop % is computed from deltas between consecutive cumulative counters,
+giving true steady-state frame loss over the trimmed window only.
 
 Output: mean and P95 for each metric, printed as a table ready to copy into Excel.
 """
@@ -24,7 +27,7 @@ METRIC_PATTERN = re.compile(
     r".*?Encode:\s*([\d.]+)ms"
     r".*?Broadcast:\s*([\d.]+)ms"
     r".*?Total:\s*([\d.]+)ms"
-    r".*?Dropped:\s*\d+/\d+\s*\(([\d.]+)%\)"
+    r".*?Dropped:\s*(\d+)/(\d+)\s*\(([\d.]+)%\)"
 )
 
 
@@ -50,15 +53,17 @@ def stdev(values):
 
 def parse_log(filepath):
     metrics = {
-        "fps":        [],
-        "pipe_wait":  [],
-        "queue":      [],
-        "inference":  [],
-        "parse":      [],
-        "encode":     [],
-        "broadcast":  [],
-        "total":      [],
-        "drop_pct":   [],
+        "fps":            [],
+        "pipe_wait":      [],
+        "queue":          [],
+        "inference":      [],
+        "parse":          [],
+        "encode":         [],
+        "broadcast":      [],
+        "total":          [],
+        # Raw cumulative counters — used to compute interval-based drop %
+        "dropped_cum":    [],
+        "frames_read_cum":[],
     }
 
     with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
@@ -68,7 +73,8 @@ def parse_log(filepath):
             m = METRIC_PATTERN.search(line)
             if not m:
                 continue
-            fps, pipe_wait, queue, inference, parse, encode, broadcast, total, drop = m.groups()
+            fps, pipe_wait, queue, inference, parse, encode, broadcast, total, \
+                dropped_cum, frames_read_cum, _pct = m.groups()
             metrics["fps"].append(float(fps))
             metrics["pipe_wait"].append(float(pipe_wait))
             metrics["queue"].append(float(queue))
@@ -77,9 +83,36 @@ def parse_log(filepath):
             metrics["encode"].append(float(encode))
             metrics["broadcast"].append(float(broadcast))
             metrics["total"].append(float(total))
-            metrics["drop_pct"].append(float(drop))
+            metrics["dropped_cum"].append(int(dropped_cum))
+            metrics["frames_read_cum"].append(int(frames_read_cum))
 
     return metrics
+
+
+def compute_interval_drop_pct(dropped_cum, frames_read_cum):
+    """
+    Compute per-interval drop % from consecutive cumulative counters.
+    First line is skipped (no previous line to diff against).
+    Overall window drop % = sum(delta_dropped) / sum(delta_read).
+    """
+    if len(dropped_cum) < 2:
+        return [], 0.0
+
+    interval_pcts = []
+    total_delta_dropped = 0
+    total_delta_read    = 0
+
+    for i in range(1, len(dropped_cum)):
+        delta_dropped = dropped_cum[i]    - dropped_cum[i - 1]
+        delta_read    = frames_read_cum[i] - frames_read_cum[i - 1]
+
+        if delta_read > 0:
+            interval_pcts.append((delta_dropped / delta_read) * 100)
+            total_delta_dropped += delta_dropped
+            total_delta_read    += delta_read
+
+    window_drop_pct = (total_delta_dropped / total_delta_read * 100) if total_delta_read > 0 else 0.0
+    return interval_pcts, window_drop_pct
 
 
 def print_summary(metrics):
@@ -88,8 +121,13 @@ def print_summary(metrics):
         print("No metric lines found. Check that the log file contains FPS: lines.")
         return
 
-    # Compute G2A = PipeWait + Queue per sample
+    # G2A = PipeWait + Queue per sample
     g2a = [pw + q for pw, q in zip(metrics["pipe_wait"], metrics["queue"])]
+
+    # Interval-based drop % (steady-state only)
+    interval_drop_pcts, window_drop_pct = compute_interval_drop_pct(
+        metrics["dropped_cum"], metrics["frames_read_cum"]
+    )
 
     # ----------------------------------------------------------------
     # Human-readable full breakdown
@@ -99,20 +137,29 @@ def print_summary(metrics):
     print("-" * 65)
 
     all_rows = [
-        ("FPS",           "fps",        ""),
-        ("G2A (ms)",      None,         "ms"),
-        ("PipeWait (ms)", "pipe_wait",  "ms"),
-        ("Queue (ms)",    "queue",      "ms"),
-        ("Inference (ms)","inference",  "ms"),
-        ("Parse (ms)",    "parse",      "ms"),
-        ("Encode (ms)",   "encode",     "ms"),
-        ("Broadcast (ms)","broadcast",  "ms"),
-        ("Total (ms)",    "total",      "ms"),
-        ("Drop %",        "drop_pct",   "%"),
+        ("FPS",           "fps",       g2a,                ""),
+        ("G2A (ms)",      None,        g2a,                "ms"),
+        ("PipeWait (ms)", "pipe_wait", None,               "ms"),
+        ("Queue (ms)",    "queue",     None,               "ms"),
+        ("Inference (ms)","inference", None,               "ms"),
+        ("Parse (ms)",    "parse",     None,               "ms"),
+        ("Encode (ms)",   "encode",    None,               "ms"),
+        ("Broadcast (ms)","broadcast", None,               "ms"),
+        ("Total (ms)",    "total",     None,               "ms"),
+        ("Drop % (intv)", None,        interval_drop_pcts, "%"),
     ]
 
-    for label, key, unit in all_rows:
-        vals = g2a if key is None else metrics[key]
+    def get_vals(label, key, override):
+        if override is not None and key is None:
+            return override
+        if key == "fps":
+            return metrics["fps"]
+        return metrics[key]
+
+    for label, key, override, unit in all_rows:
+        vals = override if (override is not None and key is None) else metrics.get(key, [])
+        if not vals:
+            continue
         print(
             f"{label:<20} "
             f"{mean(vals):>9.2f} "
@@ -122,18 +169,16 @@ def print_summary(metrics):
             f"{max(vals):>9.2f}"
         )
 
+    print(f"\nWindow drop % (sum deltas): {window_drop_pct:.2f}%  ← use this for Excel main sheet")
+
     # ----------------------------------------------------------------
-    # Excel paste — main sheet columns (matches thesis table structure)
-    # Columns: G2A mean, G2A P95, Total mean, Total P95,
-    #          Inference mean, Inference P95, FPS mean, Drop % mean
-    # Fill in manually: Exp ID, Run#, Network, Deployment, Model,
-    #                   G2G (manual), mAP@0.5 (evaluate_accuracy.py)
+    # Excel paste — main sheet
     # ----------------------------------------------------------------
     print()
     print("=" * 65)
     print("EXCEL PASTE — main sheet (fill Exp ID / Run / Network / Deployment / Model / G2G / mAP manually)")
     print("=" * 65)
-    print("G2A mean\tG2A P95\tTotal mean\tTotal P95\tInference mean\tInference P95\tFPS mean\tDrop % mean")
+    print("G2A mean\tG2A P95\tTotal mean\tTotal P95\tInference mean\tInference P95\tFPS mean\tDrop % mean\tDrop % stdev")
     print(
         f"{mean(g2a):.2f}\t"
         f"{percentile(g2a, 95):.2f}\t"
@@ -142,19 +187,35 @@ def print_summary(metrics):
         f"{mean(metrics['inference']):.2f}\t"
         f"{percentile(metrics['inference'], 95):.2f}\t"
         f"{mean(metrics['fps']):.2f}\t"
-        f"{mean(metrics['drop_pct']):.2f}"
+        f"{window_drop_pct:.2f}\t"
+        f"{stdev(interval_drop_pcts):.2f}"
     )
 
     # ----------------------------------------------------------------
-    # Excel paste — detail sheet (full breakdown for appendix)
+    # Excel paste — detail sheet
     # ----------------------------------------------------------------
     print()
     print("=" * 65)
     print("EXCEL PASTE — detail sheet")
     print("=" * 65)
     print("Metric\tMean\tStdDev\tP95\tMin\tMax")
-    for label, key, unit in all_rows:
-        vals = g2a if key is None else metrics[key]
+
+    detail_rows = [
+        ("FPS",            metrics["fps"]),
+        ("G2A (ms)",       g2a),
+        ("PipeWait (ms)",  metrics["pipe_wait"]),
+        ("Queue (ms)",     metrics["queue"]),
+        ("Inference (ms)", metrics["inference"]),
+        ("Parse (ms)",     metrics["parse"]),
+        ("Encode (ms)",    metrics["encode"]),
+        ("Broadcast (ms)", metrics["broadcast"]),
+        ("Total (ms)",     metrics["total"]),
+        ("Drop % (intv)",  interval_drop_pcts),
+    ]
+
+    for label, vals in detail_rows:
+        if not vals:
+            continue
         print(
             f"{label}\t"
             f"{mean(vals):.2f}\t"
