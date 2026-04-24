@@ -74,9 +74,9 @@ spec:
               value: "/data/eval/exp-10/run-1"
             - name: SAVE_EVAL_SAMPLE_RATE
               value: "20"
-          # volumeMounts:           # cloud only — needs usecase-shared PVC
-          #   - name: usecase-shared
-          #     mountPath: /data
+          volumeMounts:
+            - name: usecase-shared
+              mountPath: /data
           resources:
             requests:
               memory: "4Gi"
@@ -99,10 +99,10 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 10
             timeoutSeconds: 5
-      # volumes:                  # cloud only — needs usecase-shared PVC
-      #   - name: usecase-shared
-      #     persistentVolumeClaim:
-      #       claimName: usecase-shared
+      volumes:
+        - name: usecase-shared
+          persistentVolumeClaim:
+            claimName: usecase-shared
       nodeSelector:
         accelerator: nvidia-gtx-2080ti
       tolerations:
