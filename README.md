@@ -18,24 +18,29 @@ kubectl apply -f k8s/mosquitto.yaml -f k8s/mediamtx.yaml -f k8s/gateway.yaml -f 
 
 kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
 
-# apply on edge
+# edge apply on edge
 
 kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml -n ed5ge-rise-default
 
 kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3 -n ed5ge-rise-default
 
-rm -rf /data/eval/exp-10/run-1/\*
-
 kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml get pods -n ed5ge-rise-default
 
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml exec -it -n ed5ge-rise-default iot-vai-0-dd9ff9558-mllfd -- bash
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml exec -it -n ed5ge-rise-default iot-vai-0-7589f89cb6-t2489 -- bash
+cd /data/eval
 
-# rtsp
+rm -rf /data/eval/exp-10/run-1/\*
+
+rm -rf \*
+
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml cp ed5ge-rise-default/iot-vai-0-7589f89cb6-t2489:/data/eval/exp-10/run-1 /usecase-shared/eval/exp-10/run-1
+
+# edge rtsp
 
 ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
 kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml -n ed5ge-rise-default port-forward svc/iot-mediamtx 8554:8554
 
-# dashboard
+# edge dashboard
 
 ssh -L 8081:127.0.0.1:8081 edge-ai-ICE -N
 kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
