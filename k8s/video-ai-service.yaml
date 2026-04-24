@@ -71,7 +71,7 @@ spec:
             - name: SAVE_EVAL_FRAMES
               value: "1"
             - name: SAVE_EVAL_PATH
-              value: "/data/eval/exp-08/run-1"
+              value: "/data/eval/exp-08/run-2"
             - name: SAVE_EVAL_SAMPLE_RATE
               value: "20"
           volumeMounts:
