@@ -26,7 +26,9 @@ kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml delete deployment iot-ai-serv
 
 rm -rf /data/eval/exp-10/run-1/\*
 
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml exec -it -n ed5ge-rise-default iot-vai-0-dd9ff9558-6cjmr -- bash
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml get pods -n ed5ge-rise-default
+
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml exec -it -n ed5ge-rise-default iot-vai-0-dd9ff9558-mllfd -- bash
 
 # rtsp
 
