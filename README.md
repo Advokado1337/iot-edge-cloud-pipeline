@@ -18,6 +18,12 @@ kubectl apply -f k8s/mosquitto.yaml -f k8s/mediamtx.yaml -f k8s/gateway.yaml -f 
 
 kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
 
+# apply on edge
+
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml -n ed5ge-rise-default
+
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3 -n ed5ge-rise-default
+
 # enter debug pod
 
 kubectl -n ed5ge-rise-default exec -it iot-video-ai-debug -- bash
