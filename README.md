@@ -24,6 +24,10 @@ kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml apply -f k8s/mediamtx.yaml -f
 
 kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3 -n ed5ge-rise-default
 
+rm -rf /data/eval/exp-10/run-1/\*
+
+kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml exec -it -n ed5ge-rise-default iot-vai-0-dd9ff9558-6cjmr -- bash
+
 # rtsp
 
 ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
