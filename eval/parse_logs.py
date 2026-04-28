@@ -121,13 +121,18 @@ def print_summary(metrics):
         print("No metric lines found. Check that the log file contains FPS: lines.")
         return
 
-    # G2A = PipeWait + Queue per sample
-    g2a = [pw + q for pw, q in zip(metrics["pipe_wait"], metrics["queue"])]
+    # Internal wait = PipeWait + Queue per sample
+    # PipeWait in steady state ≈ source frame interval, so the sum is dominated
+    # by source pacing. Queue alone is the cleaner local-backlog indicator and
+    # is what the main Excel sheet reports.
+    internal_wait = [pw + q for pw, q in zip(metrics["pipe_wait"], metrics["queue"])]
 
     # Interval-based drop % (steady-state only)
     interval_drop_pcts, window_drop_pct = compute_interval_drop_pct(
         metrics["dropped_cum"], metrics["frames_read_cum"]
     )
+
+    queue_vals = metrics["queue"]
 
     # ----------------------------------------------------------------
     # Human-readable full breakdown
@@ -137,16 +142,16 @@ def print_summary(metrics):
     print("-" * 65)
 
     all_rows = [
-        ("FPS",           "fps",       g2a,                ""),
-        ("G2A (ms)",      None,        g2a,                "ms"),
-        ("PipeWait (ms)", "pipe_wait", None,               "ms"),
-        ("Queue (ms)",    "queue",     None,               "ms"),
-        ("Inference (ms)","inference", None,               "ms"),
-        ("Parse (ms)",    "parse",     None,               "ms"),
-        ("Encode (ms)",   "encode",    None,               "ms"),
-        ("Broadcast (ms)","broadcast", None,               "ms"),
-        ("Total (ms)",    "total",     None,               "ms"),
-        ("Drop % (intv)", None,        interval_drop_pcts, "%"),
+        ("FPS",                       "fps",       None,               ""),
+        ("Internal wait (ms)",        None,        internal_wait,      "ms"),
+        ("PipeWait (ms)",             "pipe_wait", None,               "ms"),
+        ("Queue (ms)",                "queue",     None,               "ms"),
+        ("Inference (ms)",            "inference", None,               "ms"),
+        ("Parse (ms)",                "parse",     None,               "ms"),
+        ("Encode (ms)",               "encode",    None,               "ms"),
+        ("Broadcast (ms)",            "broadcast", None,               "ms"),
+        ("Service processing (ms)",   "total",     None,               "ms"),
+        ("Drop % (intv)",             None,        interval_drop_pcts, "%"),
     ]
 
     def get_vals(label, key, override):
@@ -178,10 +183,10 @@ def print_summary(metrics):
     print("=" * 65)
     print("EXCEL PASTE — main sheet (fill Exp ID / Run / Network / Deployment / Model / G2G / mAP manually)")
     print("=" * 65)
-    print("G2A mean\tG2A P95\tTotal mean\tTotal P95\tInference mean\tInference P95\tFPS mean\tDrop % mean\tDrop % stdev")
+    print("Queue mean\tQueue P95\tService processing mean\tService processing P95\tInference mean\tInference P95\tFPS mean\tDrop % mean\tDrop % stdev")
     print(
-        f"{mean(g2a):.2f}\t"
-        f"{percentile(g2a, 95):.2f}\t"
+        f"{mean(queue_vals):.2f}\t"
+        f"{percentile(queue_vals, 95):.2f}\t"
         f"{mean(metrics['total']):.2f}\t"
         f"{percentile(metrics['total'], 95):.2f}\t"
         f"{mean(metrics['inference']):.2f}\t"
@@ -201,16 +206,16 @@ def print_summary(metrics):
     print("Metric\tMean\tStdDev\tP95\tMin\tMax")
 
     detail_rows = [
-        ("FPS",            metrics["fps"]),
-        ("G2A (ms)",       g2a),
-        ("PipeWait (ms)",  metrics["pipe_wait"]),
-        ("Queue (ms)",     metrics["queue"]),
-        ("Inference (ms)", metrics["inference"]),
-        ("Parse (ms)",     metrics["parse"]),
-        ("Encode (ms)",    metrics["encode"]),
-        ("Broadcast (ms)", metrics["broadcast"]),
-        ("Total (ms)",     metrics["total"]),
-        ("Drop % (intv)",  interval_drop_pcts),
+        ("FPS",                       metrics["fps"]),
+        ("Internal wait (ms)",        internal_wait),
+        ("PipeWait (ms)",             metrics["pipe_wait"]),
+        ("Queue (ms)",                metrics["queue"]),
+        ("Inference (ms)",            metrics["inference"]),
+        ("Parse (ms)",                metrics["parse"]),
+        ("Encode (ms)",               metrics["encode"]),
+        ("Broadcast (ms)",            metrics["broadcast"]),
+        ("Service processing (ms)",   metrics["total"]),
+        ("Drop % (intv)",             interval_drop_pcts),
     ]
 
     for label, vals in detail_rows:
