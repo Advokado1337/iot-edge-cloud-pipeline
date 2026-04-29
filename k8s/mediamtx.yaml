@@ -43,7 +43,7 @@ spec:
       labels:
         app: iot-mediamtx
     spec:
-      # nodeName: p02r09srv02  # cloud cluster only — comment out for edge deployment
+      nodeName: p02r09srv02 # cloud cluster only — comment out for edge deployment
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:latest-ffmpeg
