@@ -41,7 +41,7 @@ spec:
             - name: RTSP_URL
               value: "rtsp://iot-mediamtx:8554/drone"
             - name: MODEL_PATH
-              value: "yolo11m.pt"
+              value: "yolo11n.pt"
             - name: MODEL_CONF
               value: "0.7"
             - name: YOLO_CLASSES
@@ -71,7 +71,7 @@ spec:
             - name: SAVE_EVAL_FRAMES
               value: "1"
             - name: SAVE_EVAL_PATH
-              value: "/data/eval/exp-06/run-3"
+              value: "/data/eval/exp-14/run-1"
             - name: SAVE_EVAL_SAMPLE_RATE
               value: "20"
           volumeMounts:
