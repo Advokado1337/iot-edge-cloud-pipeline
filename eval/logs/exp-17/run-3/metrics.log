@@ -1,0 +1,28 @@
+[12:37:59] INFO: FPS: 28.0 | PipeWait: 29.8ms | Queue: 10.2ms | Inference: 16.9ms | Parse: 0.37ms | Encode: 1.2ms | Broadcast: 1.7ms | Total: 20.3ms | Dropped: 802/9681 (8.3%) | Clients: 1 | Task: detect | Detections(1): ['person']
+[12:38:04] INFO: FPS: 28.0 | PipeWait: 0.8ms | Queue: 2.2ms | Inference: 19.0ms | Parse: 0.31ms | Encode: 1.4ms | Broadcast: 1.8ms | Total: 22.6ms | Dropped: 811/9831 (8.2%) | Clients: 1 | Task: detect | Detections(1): ['person']
+[12:38:06] INFO: 10.0.124.104 [30/Apr/2026:12:38:06 +0000] "GET /health HTTP/1.1" 200 361 "-" "kube-probe/1.28"
+[12:38:09] INFO: FPS: 27.0 | PipeWait: 40.0ms | Queue: 0.2ms | Inference: 18.8ms | Parse: 0.30ms | Encode: 1.4ms | Broadcast: 2.5ms | Total: 23.0ms | Dropped: 822/9981 (8.2%) | Clients: 1 | Task: detect | Detections(1): ['chair']
+[12:38:14] INFO: FPS: 28.0 | PipeWait: 29.3ms | Queue: 19.7ms | Inference: 18.9ms | Parse: 0.44ms | Encode: 1.5ms | Broadcast: 5.2ms | Total: 26.1ms | Dropped: 835/10131 (8.2%) | Clients: 1 | Task: detect | Detections(2): ['chair']
+[12:38:16] INFO: 10.0.124.104 [30/Apr/2026:12:38:16 +0000] "GET /health HTTP/1.1" 200 361 "-" "kube-probe/1.28"
+[12:38:19] INFO: FPS: 28.0 | PipeWait: 29.8ms | Queue: 15.8ms | Inference: 30.2ms | Parse: 0.76ms | Encode: 2.4ms | Broadcast: 3.7ms | Total: 37.1ms | Dropped: 848/10281 (8.2%) | Clients: 1 | Task: detect | Detections(2): ['chair', 'couch']
+[12:38:24] INFO: FPS: 27.0 | PipeWait: 55.8ms | Queue: 0.1ms | Inference: 33.0ms | Parse: 0.55ms | Encode: 3.2ms | Broadcast: 3.3ms | Total: 40.2ms | Dropped: 861/10432 (8.3%) | Clients: 1 | Task: detect | Detections(1): ['chair']
+[12:38:26] INFO: 10.0.124.104 [30/Apr/2026:12:38:26 +0000] "GET /health HTTP/1.1" 200 361 "-" "kube-probe/1.28"
+[12:38:26] INFO: 10.0.124.104 [30/Apr/2026:12:38:26 +0000] "GET /health HTTP/1.1" 200 361 "-" "kube-probe/1.28"
+[12:38:29] INFO: FPS: 27.0 | PipeWait: 59.9ms | Queue: 0.4ms | Inference: 25.5ms | Parse: 0.58ms | Encode: 2.0ms | Broadcast: 3.2ms | Total: 31.4ms | Dropped: 876/10583 (8.3%) | Clients: 1 | Task: detect | Detections(2): ['chair', 'dining table']
+[12:38:34] INFO: FPS: 29.0 | PipeWait: 27.4ms | Queue: 28.1ms | Inference: 17.3ms | Parse: 0.28ms | Encode: 1.4ms | Broadcast: 5.3ms | Total: 24.3ms | Dropped: 888/10734 (8.3%) | Clients: 1 | Task: detect | Detections(1): ['couch']
+[12:38:36] INFO: 10.0.124.104 [30/Apr/2026:12:38:36 +0000] "GET /health HTTP/1.1" 200 361 "-" "kube-probe/1.28"
+[12:38:39] INFO: FPS: 28.0 | PipeWait: 67.7ms | Queue: 0.2ms | Inference: 18.1ms | Parse: 0.56ms | Encode: 1.5ms | Broadcast: 2.7ms | Total: 22.9ms | Dropped: 901/10885 (8.3%) | Clients: 1 | Task: detect | Detections(3): ['chair', 'couch']
+[12:38:44] INFO: FPS: 28.0 | PipeWait: 24.2ms | Queue: 28.7ms | Inference: 27.4ms | Parse: 0.64ms | Encode: 2.4ms | Broadcast: 4.6ms | Total: 35.2ms | Dropped: 918/11036 (8.3%) | Clients: 1 | Task: detect | Detections(1): ['chair']
+[12:38:46] INFO: 10.0.124.104 [30/Apr/2026:12:38:46 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:38:49] INFO: FPS: 28.0 | PipeWait: 34.8ms | Queue: 21.0ms | Inference: 18.5ms | Parse: 0.83ms | Encode: 1.3ms | Broadcast: 2.7ms | Total: 23.4ms | Dropped: 930/11187 (8.3%) | Clients: 1 | Task: detect | Detections(5): ['chair']
+[12:38:54] INFO: FPS: 28.0 | PipeWait: 24.9ms | Queue: 15.1ms | Inference: 17.1ms | Parse: 0.41ms | Encode: 1.4ms | Broadcast: 4.0ms | Total: 23.0ms | Dropped: 941/11337 (8.3%) | Clients: 1 | Task: detect | Detections(2): ['chair']
+[12:38:56] INFO: 10.0.124.104 [30/Apr/2026:12:38:56 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:38:56] INFO: 10.0.124.104 [30/Apr/2026:12:38:56 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:38:59] INFO: FPS: 28.0 | PipeWait: 47.1ms | Queue: 0.3ms | Inference: 30.3ms | Parse: 0.74ms | Encode: 2.3ms | Broadcast: 5.3ms | Total: 38.6ms | Dropped: 952/11487 (8.3%) | Clients: 1 | Task: detect | Detections(2): ['chair', 'couch']
+[12:39:04] INFO: FPS: 29.0 | PipeWait: 25.7ms | Queue: 33.3ms | Inference: 17.0ms | Parse: 0.01ms | Encode: 1.3ms | Broadcast: 1.7ms | Total: 20.0ms | Dropped: 964/11638 (8.3%) | Clients: 1 | Task: detect | Detections(0): []
+[12:39:06] INFO: 10.0.124.104 [30/Apr/2026:12:39:06 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:39:09] INFO: FPS: 27.0 | PipeWait: 42.3ms | Queue: 0.1ms | Inference: 17.8ms | Parse: 0.01ms | Encode: 1.2ms | Broadcast: 1.4ms | Total: 20.5ms | Dropped: 976/11789 (8.3%) | Clients: 1 | Task: detect | Detections(0): []
+[12:39:14] INFO: FPS: 27.0 | PipeWait: 64.9ms | Queue: 0.2ms | Inference: 18.0ms | Parse: 0.02ms | Encode: 1.3ms | Broadcast: 1.8ms | Total: 21.0ms | Dropped: 982/11938 (8.2%) | Clients: 1 | Task: detect | Detections(0): []
+[12:39:16] INFO: 10.0.124.104 [30/Apr/2026:12:39:16 +0000] "GET /health HTTP/1.1" 200 362 "-" "kube-probe/1.28"
+[12:39:19] INFO: FPS: 29.0 | PipeWait: 29.2ms | Queue: 12.8ms | Inference: 17.9ms | Parse: 0.28ms | Encode: 1.2ms | Broadcast: 2.0ms | Total: 21.4ms | Dropped: 992/12089 (8.2%) | Clients: 1 | Task: detect | Detections(1): ['person']
+[12:39:24] INFO: FPS: 29.0 | PipeWait: 50.9ms | Queue: 0.1ms | Inference: 18.6ms | Parse: 0.32ms | Encode: 1.3ms | Broadcast: 1.9ms | Total: 22.1ms | Dropped: 1004/12239 (8.2%) | Clients: 1 | Task: detect | Detections(1): ['person']
