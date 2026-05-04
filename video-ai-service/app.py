@@ -135,13 +135,18 @@ def _build_gst_rtsp_command(decoder: str) -> list[str]:
 
 
 def _build_gst_usb_command() -> list[str]:
-    """Build a gst-launch-1.0 command that reads from a USB camera via v4l2src."""
+    """Build a gst-launch-1.0 command that reads from a USB camera via v4l2src.
+
+    Requests MJPEG explicitly to avoid the USB bandwidth ceiling that YUYV hits
+    at higher resolutions (e.g. YUYV 1280x720 is limited to 7.5fps by USB).
+    MJPEG is compressed, so the camera delivers it at the full requested framerate.
+    """
     return [
         "gst-launch-1.0", "-q", "-e",
         "v4l2src", f"device={USB_DEVICE}",
-        "!", "decodebin",
+        "!", f"image/jpeg,width={FRAME_WIDTH},height={FRAME_HEIGHT},framerate={TARGET_FPS}/1",
+        "!", "jpegdec",
         "!", "videoconvert",
-        "!", "videoscale",
         "!", f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT}",
         "!", "queue",
             "leaky=downstream",
