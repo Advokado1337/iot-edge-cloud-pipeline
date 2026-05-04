@@ -20,7 +20,7 @@ services:
       - FRAME_HEIGHT=360
       - JPEG_QUALITY=90
       - SAVE_EVAL_FRAMES=1
-      - SAVE_EVAL_PATH=/data/eval/exp-13/run-2
+      - SAVE_EVAL_PATH=/data/eval/exp-13/run-3
       - SAVE_EVAL_SAMPLE_RATE=20
       - MODEL_MAX_DET=10
       - WS_PORT=8080
