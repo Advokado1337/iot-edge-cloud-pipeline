@@ -1,0 +1,46 @@
+services:
+  video-ai-service:
+    build:
+      context: ./video-ai-service
+      dockerfile: Dockerfile.jetson
+    runtime: nvidia
+    devices:
+      - /dev/video0:/dev/video0
+    volumes:
+      - ./eval-data:/data/eval
+    environment:
+      - CAMERA_MODE=usb
+      - USB_DEVICE=/dev/video0
+      - INSTANCE_ID=0
+      - INSTANCE_LABEL=Jetson On-Premise
+      - MODEL_PATH=yolo11n.pt
+      - MODEL_CONF=0.7
+      - TARGET_FPS=30
+      - FRAME_WIDTH=640
+      - FRAME_HEIGHT=360
+      - JPEG_QUALITY=90
+      - SAVE_EVAL_FRAMES=0
+      - SAVE_EVAL_PATH=/data/eval
+      - SAVE_EVAL_SAMPLE_RATE=1
+      - MODEL_MAX_DET=10
+      - WS_PORT=8080
+      - LOG_INTERVAL=5
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    environment:
+      - VAI_HOST_0=video-ai-service
+      - VAI_HOST_1=_unused
+      - VAI_HOST_2=_unused
+      - VAI_HOST_3=_unused
+      - GATEWAY_HOST=_unused
+    ports:
+      - "8081:80"
+    depends_on:
+      - video-ai-service
+    restart: unless-stopped

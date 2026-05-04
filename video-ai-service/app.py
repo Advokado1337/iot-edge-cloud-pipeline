@@ -1,17 +1,22 @@
 """
 Video + AI Service  —  GStreamer subprocess + TurboJPEG + YOLO
 ==============================================================
-Combines RTSP video ingestion and AI inference in a single service.
+Combines video ingestion and AI inference in a single service.
 
 Key design choices
 ------------------
-* **GStreamer subprocess** for RTSP capture — ``gst-launch-1.0`` runs in
+* **GStreamer subprocess** for video capture — ``gst-launch-1.0`` runs in
   a separate process and pipes raw BGR frames to stdout via ``fdsink``.
   This avoids the SIGABRT crash that occurs when GI/GStreamer Python
   bindings are called from a background thread in a process that also
   has torch/CUDA loaded.
 * **TurboJPEG** (with Pillow fallback) for JPEG encoding.
-* **Ultralytics YOLO** for inference on GPU.
+* **Ultralytics YOLO** for inference on GPU (PyTorch or TensorRT engine).
+
+Camera modes (CAMERA_MODE env var)
+-----------------------------------
+* ``rtsp``  — consume an RTSP stream via rtspsrc (cloud / network-edge)
+* ``usb``   — capture directly from a USB camera via v4l2src (on-premise / Jetson)
 """
 
 from __future__ import annotations
@@ -47,7 +52,9 @@ except Exception:
 # ---------------------------------------------------------------------------
 # Configuration from environment
 # ---------------------------------------------------------------------------
+CAMERA_MODE     = os.environ.get('CAMERA_MODE', 'rtsp').strip().lower()  # 'rtsp' or 'usb'
 RTSP_URL        = os.environ.get('RTSP_URL', 'rtsp://iot-mediamtx:8554/drone')
+USB_DEVICE      = os.environ.get('USB_DEVICE', '/dev/video0')
 INSTANCE_ID     = os.environ.get('INSTANCE_ID', '0')
 INSTANCE_LABEL  = os.environ.get('INSTANCE_LABEL', 'Video AI')
 MODEL_PATH      = os.environ.get('MODEL_PATH', 'yolov5nu.pt')
@@ -86,8 +93,8 @@ def _select_decoder() -> str:
     """Return the best available GStreamer H.264 decoder element name."""
     if GST_DECODER:
         return GST_DECODER
-    # Probe via gst-inspect (fast, no GI needed in-process)
-    for name in ("nvh264dec", "vaapih264dec", "avdec_h264"):
+    # Probe via gst-inspect — prefer Jetson hardware decoder first
+    for name in ("nvv4l2decoder", "nvh264dec", "vaapih264dec", "avdec_h264"):
         try:
             ret = subprocess.run(
                 ["gst-inspect-1.0", name],
@@ -102,8 +109,8 @@ def _select_decoder() -> str:
     return "avdec_h264"
 
 
-def _build_gst_command(decoder: str) -> list[str]:
-    """Build a gst-launch-1.0 command that outputs raw BGR to stdout."""
+def _build_gst_rtsp_command(decoder: str) -> list[str]:
+    """Build a gst-launch-1.0 command that reads from an RTSP source."""
     return [
         "gst-launch-1.0", "-q", "-e",
         "rtspsrc",
@@ -115,6 +122,24 @@ def _build_gst_command(decoder: str) -> list[str]:
         "!", "rtph264depay",
         "!", "h264parse",
         "!", decoder,
+        "!", "videoconvert",
+        "!", "videoscale",
+        "!", f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT}",
+        "!", "queue",
+            "leaky=downstream",
+            "max-size-buffers=1",
+            "max-size-bytes=0",
+            "max-size-time=0",
+        "!", "fdsink", "fd=1",
+    ]
+
+
+def _build_gst_usb_command() -> list[str]:
+    """Build a gst-launch-1.0 command that reads from a USB camera via v4l2src."""
+    return [
+        "gst-launch-1.0", "-q", "-e",
+        "v4l2src", f"device={USB_DEVICE}",
+        "!", "decodebin",
         "!", "videoconvert",
         "!", "videoscale",
         "!", f"video/x-raw,format=BGR,width={FRAME_WIDTH},height={FRAME_HEIGHT}",
@@ -261,8 +286,14 @@ class VideoAIService:
     def _start_gst(self) -> bool:
         """Launch gst-launch-1.0 subprocess piping raw BGR to stdout."""
         try:
-            self.decoder_name = _select_decoder()
-            cmd = _build_gst_command(self.decoder_name)
+            if CAMERA_MODE == 'usb':
+                cmd = _build_gst_usb_command()
+                self.decoder_name = "v4l2src"
+            else:
+                self.decoder_name = _select_decoder()
+                cmd = _build_gst_rtsp_command(self.decoder_name)
+
+            logger.info(f"Camera mode: {CAMERA_MODE}")
             logger.info(f"GStreamer command: {' '.join(cmd)}")
 
             self._gst_proc = subprocess.Popen(
@@ -672,6 +703,7 @@ class VideoAIService:
             "service": "video-ai-service",
             "instanceId": INSTANCE_ID,
             "instanceLabel": INSTANCE_LABEL,
+            "camera_mode": CAMERA_MODE,
             "video_connected": (
                 self._gst_proc is not None and self._gst_proc.poll() is None
             ),
@@ -689,7 +721,9 @@ class VideoAIService:
             "frames_processed": self.frame_count,
             "uptime_seconds": int(time.time() - self.start_time),
             "model": MODEL_PATH,
-            "rtsp_url": RTSP_URL,
+            "camera_mode": CAMERA_MODE,
+            "rtsp_url": RTSP_URL if CAMERA_MODE == 'rtsp' else None,
+            "usb_device": USB_DEVICE if CAMERA_MODE == 'usb' else None,
             "video_backend": "GStreamer-subprocess",
             "gst_decoder": self.decoder_name,
         })
@@ -719,7 +753,7 @@ class VideoAIService:
         asyncio.create_task(self.process_frames())
 
         logger.info("Video backend: GStreamer-subprocess (no GI in-process)")
-        logger.info("Service started — waiting for RTSP stream ...")
+        logger.info(f"Service started — camera mode: {CAMERA_MODE}")
 
     def stop(self):
         self.running = False
