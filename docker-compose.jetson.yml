@@ -39,6 +39,7 @@ services:
       - VAI_HOST_2=_unused
       - VAI_HOST_3=_unused
       - GATEWAY_HOST=_unused
+      - DNS_RESOLVER=127.0.0.11
     ports:
       - "8081:80"
     depends_on:
