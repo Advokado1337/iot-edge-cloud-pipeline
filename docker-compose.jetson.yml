@@ -21,7 +21,7 @@ services:
       - JPEG_QUALITY=90
       - SAVE_EVAL_FRAMES=1
       - SAVE_EVAL_PATH=/data/eval/exp-13/run-1
-      - SAVE_EVAL_SAMPLE_RATE=1
+      - SAVE_EVAL_SAMPLE_RATE=20
       - MODEL_MAX_DET=10
       - WS_PORT=8080
       - LOG_INTERVAL=5
