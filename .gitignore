@@ -32,12 +32,10 @@ build/
 ### VS Code ###
 .vscode/
 
-### Personal Notes ###
-NOTES.md
-STARTUP.md
-CLAUDE.md
-accuracy-evaluation-design.md
 
 ### Mosquitto Data ###
 mosquitto/data/
 mosquitto/log/
+
+__pycache__/
+*.pyc
