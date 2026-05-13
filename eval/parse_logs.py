@@ -4,9 +4,6 @@ Parse video-ai-service log output and compute summary statistics.
 Usage:
     python parse_logs.py <logfile>
 
-The log file should contain lines copied from Rancher or kubectl logs,
-trimmed to the steady-state window only (remove warmup lines first).
-Only lines containing pipeline metrics (FPS: ...) are parsed.
 
 Drop % is computed from deltas between consecutive cumulative counters,
 giving true steady-state frame loss over the trimmed window only.
@@ -61,7 +58,7 @@ def parse_log(filepath):
         "encode":         [],
         "broadcast":      [],
         "total":          [],
-        # Raw cumulative counters — used to compute interval-based drop %
+        
         "dropped_cum":    [],
         "frames_read_cum":[],
     }
@@ -121,10 +118,7 @@ def print_summary(metrics):
         print("No metric lines found. Check that the log file contains FPS: lines.")
         return
 
-    # Internal wait = PipeWait + Queue per sample
-    # PipeWait in steady state ≈ source frame interval, so the sum is dominated
-    # by source pacing. Queue alone is the cleaner local-backlog indicator and
-    # is what the main Excel sheet reports.
+    
     internal_wait = [pw + q for pw, q in zip(metrics["pipe_wait"], metrics["queue"])]
 
     # Interval-based drop % (steady-state only)
@@ -134,9 +128,7 @@ def print_summary(metrics):
 
     queue_vals = metrics["queue"]
 
-    # ----------------------------------------------------------------
-    # Human-readable full breakdown
-    # ----------------------------------------------------------------
+   
     print(f"\nParsed {n} metric lines\n")
     print(f"{'Metric':<20} {'Mean':>10} {'StdDev':>10} {'P95':>10} {'Min':>10} {'Max':>10}")
     print("-" * 65)
