@@ -1,128 +1,117 @@
-Test
+# IoT Edge-to-Cloud Video Analytics Pipeline
 
-kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service -n ed5ge-rise-default
+A real-time video analytics pipeline built as part of a master's thesis at RISE Research Institutes of Sweden. The system streams video via RTSP, runs YOLO object detection either on the edge or in the cloud, and delivers annotated frames to a browser dashboard over WebSocket.
 
-kubectl delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3 -n ed5ge-rise-default
+Three deployment scenarios are evaluated:
 
-kubectl delete deployment iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3
+- **On-premise** — NVIDIA Jetson (local edge device)
+- **Network edge** — Kubernetes cluster at the network edge
+- **Cloud** — Kubernetes cluster in the cloud
 
-# delete pairs
+## Architecture
 
-rm -rf /usecase-shared/eval/slot-0/\*
+```
+Camera (USB/RTSP)
+    │ RTSP/H.264
+    ▼
+MediaMTX  ──── relays stream to all consumers
+    │
+    └──▶ Video AI Slots (iot-vai-0 … iot-vai-3)
+              │  GStreamer subprocess → YOLO → WebSocket
+              ▼
+         Nginx Dashboard  ──  proxies /ws/video/0..3 to each slot
+              │
+              ▼
+         Browser (HTML5 Canvas, up to 4 panels)
 
-# then on the cluster
+Sensor path (separate):
+Sensors → MQTT → Mosquitto → Java Gateway → WebSocket → Dashboard
+```
 
+## Components
+
+| Component           | Description                                                                   |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `video-ai-service/` | Python service — GStreamer frame capture, YOLO inference, WebSocket broadcast |
+| `dashboard/`        | Static HTML/JS dashboard served by Nginx                                      |
+| `src/`              | Java Spring Boot gateway — handles MQTT sensor data                           |
+| `k8s/`              | Kubernetes manifests for all services                                         |
+| `eval/`             | Evaluation scripts and experiment logs                                        |
+| `sensor-simulator/` | MQTT sensor data simulator for testing                                        |
+| `mediamtx/`         | MediaMTX RTSP relay configuration                                             |
+
+## Latency Metrics
+
+Two primary metrics used in the thesis evaluation:
+
+- **G2G (Glass-to-Glass)** — total time from camera capture to frame rendered in browser
+- **G2A (Glass-to-Algorithm)** — time from camera capture to inference completion
+
+Per-frame timing is included in each WebSocket message: `pipeWaitMs`, `queueMs`, `inferenceMs`, `parseMs`, `encodeMs`, `broadcastMs`.
+
+## Build & Deploy
+
+Replace `<your-registry>` with your own container registry (e.g. `docker.io/username`, `ghcr.io/username`).
+
+### Video AI Service
+
+```bash
+# GPU base image (build once, reuse across app rebuilds)
+docker build -t <your-registry>/video-ai-base:gpu \
+  -f video-ai-service/Dockerfile.gpu.base ./video-ai-service
+
+# App image (GPU)
+docker build -t <your-registry>/video-ai-service:gpu \
+  -f video-ai-service/Dockerfile.gpu ./video-ai-service
+
+# Jetson
+docker build -t <your-registry>/video-ai-service:jetson \
+  -f video-ai-service/Dockerfile.jetson ./video-ai-service
+
+# CPU (local development, no GPU required)
+docker build -t <your-registry>/video-ai-service:cpu \
+  -f video-ai-service/Dockerfile.cpu ./video-ai-service
+```
+
+### Dashboard
+
+```bash
+docker build -t <your-registry>/dashboard:latest ./dashboard
+```
+
+### Java Gateway
+
+```bash
+./mvnw clean package
+docker build -t <your-registry>/gateway:latest -f Dockerfile .
+```
+
+### Kubernetes
+
+```bash
+# Update image references in k8s/ manifests to match your registry, then:
 kubectl apply -f k8s/
-
-kubectl apply -f k8s/mosquitto.yaml -f k8s/mediamtx.yaml -f k8s/gateway.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
-
-kubectl apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml
-
-# edge apply on edge
-
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml apply -f k8s/mediamtx.yaml -f k8s/dashboard.yaml -f k8s/video-ai-service.yaml -n ed5ge-rise-default
-
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml delete deployment iot-ai-service iot-dashboard iot-gateway iot-mediamtx iot-mosquitto iot-video-ai-service iot-vai-0 iot-vai-1 iot-vai-2 iot-vai-3 -n ed5ge-rise-default
-
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml get pods -n ed5ge-rise-default
-
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml exec -it -n ed5ge-rise-default iot-vai-0-6cb7d65d8d-hhtfs -- bash
-cd /data/eval
-
-rm -rf /data/eval/exp-10/run-1/\*
-
-rm -rf \*
-
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml cp ed5ge-rise-default/iot-vai-0-6cb7d65d8d-hhtfs:/data/eval/exp-19/run-3 /usecase-shared/eval/exp-19/run-3
-
-# edge rtsp
-
-ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml -n ed5ge-rise-default port-forward svc/iot-mediamtx 8554:8554
-
-# edge dashboard
-
-ssh -L 8081:127.0.0.1:8081 edge-ai-ICE -N
-kubectl --kubeconfig=/usecase-shared/edge-ltu.yaml -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
-
-# enter debug pod
-
-kubectl -n ed5ge-rise-default exec -it iot-video-ai-debug -- bash
-
-# rebuild and push t
-
-docker build -t registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest ./dashboard
-docker push registry.ice.ri.se/dtse-agvan-thesis/dashboard:latest
-
-# rebuild and push gateway
-
-docker build -t registry.ice.ri.se/dtse-agvan-thesis/gateway:latest -f Dockerfile .
-docker push registry.ice.ri.se/dtse-agvan-thesis/gateway:latest
-
-# rebuild and push video-ai-service (NEW test service)
-
-# build base image once (or when requirements/system deps change)
-
-docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu -f video-ai-service/Dockerfile.gpu.base ./video-ai-service
-docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-base:gpu
-
-# fast rebuilds for app-only changes keep in mind the tag :xxx
-
-docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu -f video-ai-service/Dockerfile.gpu ./video-ai-service
-docker push registry.ice.ri.se/dtse-agvan-thesis/video-ai-service:gpu
-
-# GStreamer probe (debug only)
-
-docker build -t registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest -f video-ai-service/Dockerfile.gsttest ./video-ai-service
-docker push registry.ice.ri.se/dtse-agvan-thesis/video-gst-test:latest
-
-# dont forget to git pull/pushh
-
-kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
-
-# no interaction tunnel remove -N for interactive terminal
-
-# on local setup
-
-# dashboard
-
-ssh -L 8081:127.0.0.1:8081 edge-ai-ICE -N
-kubectl -n ed5ge-rise-default port-forward svc/iot-dashboard 8081:80
-
-# RTSP
-
-ssh -L 8554:127.0.0.1:8554 edge-ai-ICE -N
-kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8554:8554
-
-<!-- # webRTC
-
-ssh -L 8889:127.0.0.1:8889 edge-ai-ICE -N
-kubectl -n ed5ge-rise-default port-forward svc/iot-mediamtx 8889:8889 -->
-
-# Camera 1 — PowerShell, using default ffmpeg on PATH (single-line) a
-
-```powershell
-ffmpeg -f dshow -i "video=USB2.0 HD UVC WebCam" -r 15 -s 640x360 -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp "rtsp://localhost:8554/drone"
 ```
 
-# Camera 1.1 16 buffer 30fps
+### Local (Docker Compose)
 
-```powershell
-ffmpeg -f dshow -rtbufsize 16M -i "video=USB2.0 HD UVC WebCam" -vf "scale=640:360,fps=30" -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp "rtsp://127.0.0.1:8554/drone"
+```bash
+# Standard
+docker-compose up -d
 
+# Jetson
+docker-compose -f docker-compose.jetson.yml up -d
 ```
 
-# Camera 2 — PowerShell, explicit ffmpeg path
+## Key Environment Variables
 
-```powershell
-& "C:\\path\\to\\ffmpeg.exe" -loglevel error -f dshow -i "video=USB2.0 HD UVC WebCam" -r 15 -s 640x360 -c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p -f rtsp -rtsp_transport tcp "rtsp://localhost:8554/drone"
-```
-
-# Camera 3 — PowerShell multi-line (backtick continuation)
-
-```powershell
-& "C:\\path\\to\\ffmpeg.exe" -f dshow -i "video=USB2.0 HD UVC WebCam" `
-	-r 15 -s 640x360 `
-	-c:v libx264 -preset ultrafast -tune zerolatency -b:v 1M -g 15 -pix_fmt yuv420p `
-	-f rtsp -rtsp_transport tcp "rtsp://localhost:8554/drone"
-```
+| Variable             | Default                          | Description                              |
+| -------------------- | -------------------------------- | ---------------------------------------- |
+| `RTSP_URL`           | `rtsp://iot-mediamtx:8554/drone` | Stream source                            |
+| `INSTANCE_ID`        | `0`                              | Slot number (0–3)                        |
+| `MODEL_PATH`         | `yolov5nu.pt`                    | YOLO model file                          |
+| `MODEL_CONF`         | `0.25`                           | Confidence threshold                     |
+| `TARGET_FPS`         | `15`                             | Max inference rate                       |
+| `FRAME_WIDTH/HEIGHT` | `640/360`                        | Resize before inference                  |
+| `JPEG_QUALITY`       | `80`                             | WebSocket transmission quality           |
+| `GST_DECODER`        | _(auto-probed)_                  | Force decoder: `nvh264dec`, `avdec_h264` |
